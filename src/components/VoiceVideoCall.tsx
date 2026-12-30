@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Camera, CameraOff, LoaderCircle, Mic, MicOff } from 'lucide-react'
 import type { CallSignalMessage, ParticipantMediaState, RoomSnapshot } from '../types/rooms'
 
@@ -19,6 +20,7 @@ type VoiceVideoCallProps = {
   getIceServers: () => Promise<IceServerConfig[]>
   sendSignal: (targetParticipantId: string, signal: RTCSessionDescriptionInit | RTCIceCandidateInit) => Promise<boolean>
   updateMediaState: (mediaState: ParticipantMediaState) => Promise<boolean>
+  controlsTarget?: HTMLElement | null
 }
 
 function getDeviceError(error: unknown, kind: MediaKind): string {
@@ -58,7 +60,7 @@ function CallTile({ nickname, stream, isLocal, cameraOn, microphoneOn, connected
   </article>
 }
 
-export function VoiceVideoCall({ room, participantId, signals, getIceServers, sendSignal, updateMediaState }: VoiceVideoCallProps) {
+export function VoiceVideoCall({ room, participantId, signals, getIceServers, sendSignal, updateMediaState, controlsTarget }: VoiceVideoCallProps) {
   const [microphoneOn, setMicrophoneOn] = useState(false)
   const [cameraOn, setCameraOn] = useState(false)
   const [busy, setBusy] = useState<MediaKind | null>(null)
@@ -365,14 +367,14 @@ export function VoiceVideoCall({ room, participantId, signals, getIceServers, se
       {others.map((participant) => <CallTile key={participant.id} nickname={participant.nickname} stream={remoteStreams[participant.id] ?? null} isLocal={false} cameraOn={participant.mediaState.camera} microphoneOn={participant.mediaState.microphone} connected={participant.connected} />)}
       {others.length === 0 && <div className="call-empty-tile">A friend’s audio and video will appear here when they join.</div>}
     </div>
-    <div className="call-controls">
-      <button type="button" className={`call-control-button${microphoneOn ? ' is-active' : ''}`} onClick={() => void toggleMedia('microphone')} disabled={busy !== null} aria-pressed={microphoneOn}>
+    {(() => { const controls = <div className="call-controls">
+      <button type="button" className={`call-control-button${microphoneOn ? ' is-active' : ''}`} onClick={() => void toggleMedia('microphone')} disabled={busy !== null} aria-pressed={microphoneOn} title={microphoneOn ? 'Turn microphone off' : 'Turn microphone on'}>
         {busy === 'microphone' ? <LoaderCircle size={17} className="spin" /> : microphoneOn ? <Mic size={17} /> : <MicOff size={17} />}{microphoneOn ? 'Turn mic off' : 'Turn mic on'}
       </button>
-      <button type="button" className={`call-control-button${cameraOn ? ' is-active' : ''}`} onClick={() => void toggleMedia('camera')} disabled={busy !== null} aria-pressed={cameraOn}>
+      <button type="button" className={`call-control-button${cameraOn ? ' is-active' : ''}`} onClick={() => void toggleMedia('camera')} disabled={busy !== null} aria-pressed={cameraOn} title={cameraOn ? 'Turn camera off' : 'Turn camera on'}>
         {busy === 'camera' ? <LoaderCircle size={17} className="spin" /> : cameraOn ? <Camera size={17} /> : <CameraOff size={17} />}{cameraOn ? 'Turn camera off' : 'Turn camera on'}
       </button>
-    </div>
+    </div>; return controlsTarget ? createPortal(controls, controlsTarget) : controls })()}
     {error && <p className="call-error" role="alert">{error}</p>}
     <p className="call-privacy-note">Your mic and camera stay off until you turn them on. Camera preview is muted.</p>
   </section>

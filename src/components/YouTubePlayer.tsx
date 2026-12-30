@@ -10,6 +10,8 @@ type YouTubePlayerProps = {
   playback: PlaybackState
   onLoadVideo: (url: string) => Promise<ActionResult>
   onCommand: (action: PlaybackAction, position?: number) => Promise<ActionResult>
+  onEnded?: (videoId: string, version: number) => void
+  onBufferingChange?: (buffering: boolean) => void
 }
 
 type PendingSeek = { target: number; requestedAt: number }
@@ -28,7 +30,7 @@ function errorMessage(code: number) {
   return 'YouTube could not load this video. Try another video.'
 }
 
-export function YouTubePlayer({ playback, onLoadVideo, onCommand }: YouTubePlayerProps) {
+export function YouTubePlayer({ playback, onLoadVideo, onCommand, onEnded, onBufferingChange }: YouTubePlayerProps) {
   const mountRef = useRef<HTMLDivElement>(null)
   const screenRef = useRef<HTMLDivElement>(null)
   const playerRef = useRef<YT.Player | null>(null)
@@ -36,6 +38,8 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand }: YouTubePlaye
   const playbackRef = useRef(playback)
   const loadVideoRef = useRef(onLoadVideo)
   const commandRef = useRef(onCommand)
+  const endedRef = useRef(onEnded)
+  const bufferingRef = useRef(onBufferingChange)
   const expectedStateRef = useRef<number | null>(null)
   const remoteSeekPendingUntilRef = useRef(0)
   const lastAppliedKeyRef = useRef('')
@@ -62,6 +66,8 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand }: YouTubePlaye
   playbackRef.current = playback
   loadVideoRef.current = onLoadVideo
   commandRef.current = onCommand
+  endedRef.current = onEnded
+  bufferingRef.current = onBufferingChange
 
   useEffect(() => {
     if (!Number.isFinite(playback.serverNow) || lastServerSampleRef.current === playback.serverNow) return
@@ -98,7 +104,8 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand }: YouTubePlaye
             setMuted(event.target.isMuted())
           },
           onStateChange: (event) => {
-            if (event.data === youtube.PlayerState.BUFFERING) return
+            if (event.data === youtube.PlayerState.BUFFERING) { bufferingRef.current?.(true); return }
+            bufferingRef.current?.(false)
             if (event.data === youtube.PlayerState.PAUSED && Date.now() <= remoteSeekPendingUntilRef.current) {
               remoteSeekPendingUntilRef.current = 0
               if (playbackRef.current.playing) {
@@ -132,7 +139,8 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand }: YouTubePlaye
             } else if (event.data === youtube.PlayerState.PAUSED) {
               if (sharedState.playing) sendCommand('pause', time)
             } else if (event.data === youtube.PlayerState.ENDED && sharedState.playing) {
-              sendCommand('pause', event.target.getDuration())
+              if (sharedState.videoId) endedRef.current?.(sharedState.videoId, sharedState.version)
+              else sendCommand('pause', event.target.getDuration())
             }
           },
           onError: (event) => setVideoError(errorMessage(event.data)),

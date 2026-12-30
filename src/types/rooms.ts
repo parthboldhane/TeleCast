@@ -4,7 +4,11 @@ export type RoomParticipant = {
   isHost: boolean
   connected: boolean
   mediaState: ParticipantMediaState
+  pingMs: number | null
+  buffering: boolean
 }
+
+export type QueueItem = { id: string; videoId: string; url: string; addedBy: string; nickname: string; createdAt: number }
 
 export type ParticipantMediaState = { microphone: boolean; camera: boolean }
 
@@ -18,6 +22,7 @@ export type RoomSnapshot = {
   activePanel: 'room' | 'youtube'
   screenShare: ScreenShareState | null
   messages: ChatMessage[]
+  queue: QueueItem[]
 }
 
 export type ChatMessage = {
@@ -95,6 +100,9 @@ export type RoomErrorCode =
   | 'not-host'
   | 'too-many-attempts'
   | 'server-error'
+  | 'queue-full'
+  | 'queue-rate-limited'
+  | 'participant-removed'
 
 export type RoomResult<T> =
   | { ok: true; data: T }

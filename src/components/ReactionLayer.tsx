@@ -78,11 +78,11 @@ export function ReactionLayer({ reactions, overlay = false }: ReactionLayerProps
   )
 }
 
-type ReactionPickerProps = { onReact: (emoji: ReactionEmoji) => void; error?: string }
+type ReactionPickerProps = { onReact: (emoji: ReactionEmoji) => void; error?: string; compact?: boolean }
 
-export function ReactionPicker({ onReact, error }: ReactionPickerProps) {
-  return <section className="reaction-tray" aria-label="Send a room reaction">
-    <div className="reaction-tray-heading"><div><span className="panel-kicker">SAY IT WITH AN EMOJI</span><p>React to the moment</p></div></div>
+export function ReactionPicker({ onReact, error, compact = false }: ReactionPickerProps) {
+  return <section className={`reaction-tray${compact ? ' reaction-tray-compact' : ''}`} aria-label="Send a room reaction">
+    {!compact && <div className="reaction-tray-heading"><div><span className="panel-kicker">SAY IT WITH AN EMOJI</span><p>React to the moment</p></div></div>}
     <div className="reaction-buttons">
       {REACTION_OPTIONS.map((emoji) => <button key={emoji} type="button" className="reaction-button" onClick={() => onReact(emoji)} aria-label={`Send ${emoji} reaction`} title={`React ${emoji}`}>{emoji}</button>)}
     </div>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Maximize2, MonitorUp, Square, UsersRound } from 'lucide-react'
 import type { RoomSnapshot, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
 import type { ReactionEvent } from '../types/rooms'
@@ -16,9 +17,10 @@ type ScreenSharePanelProps = {
   onStop: () => Promise<ActionResult>
   getIceServers: () => Promise<IceServerConfig[]>
   sendSignal: (targetParticipantId: string, signal: RTCSessionDescriptionInit | RTCIceCandidateInit) => Promise<boolean>
+  controlTarget?: HTMLElement | null
 }
 
-export function ScreenSharePanel({ room, participantId, signals, reactions, onStart, onStop, getIceServers, sendSignal }: ScreenSharePanelProps) {
+export function ScreenSharePanel({ room, participantId, signals, reactions, onStart, onStop, getIceServers, sendSignal, controlTarget }: ScreenSharePanelProps) {
   const localVideoRef = useRef<HTMLVideoElement>(null)
   const remoteVideoRef = useRef<HTMLVideoElement>(null)
   const fullscreenRef = useRef<HTMLDivElement>(null)
@@ -288,13 +290,13 @@ export function ScreenSharePanel({ room, participantId, signals, reactions, onSt
 
   return (
     <div className="screen-share-root">
-      <div className="screen-share-action">
+      {(() => { const action = <div className="screen-share-action">
         {sharing ? (
-          <button className="secondary-button" type="button" disabled={busy} onClick={() => void stopSharing()}><Square size={15} /> Stop sharing</button>
+          <button className="secondary-button" type="button" disabled={busy} onClick={() => void stopSharing()} title="Stop sharing"><Square size={15} /> Stop sharing</button>
         ) : (
-          <button className="secondary-button" type="button" disabled={busy} onClick={() => void startSharing()}><MonitorUp size={15} /> {busy ? 'Opening picker…' : 'Share Screen'}</button>
+          <button className="secondary-button" type="button" disabled={busy} onClick={() => void startSharing()} title="Share screen">{busy ? 'Opening picker…' : <><MonitorUp size={15} /> Share Screen</>}</button>
         )}
-      </div>
+      </div>; return controlTarget ? createPortal(action, controlTarget) : action })()}
       {error && <p className="screen-share-error" role="alert">{error}</p>}
       {sharing && (
         <section className="screen-share-panel" aria-labelledby="screen-share-title">

@@ -61,7 +61,15 @@ export default function App() {
         onOpenYouTube={roomSession.openYouTube}
         onLoadVideo={roomSession.loadVideo}
         onPlaybackCommand={roomSession.sendPlaybackCommand}
+        onPlaybackEnded={roomSession.sendPlaybackEnded}
+        onBufferingChange={roomSession.sendPlaybackBuffering}
         onSendChatMessage={roomSession.sendChatMessage}
+        onTypingChange={roomSession.sendChatTyping}
+        typingNickname={roomSession.typingNickname}
+        myPingMs={roomSession.myPingMs}
+        onAddQueue={roomSession.addQueueItem}
+        onRemoveQueue={roomSession.removeQueueItem}
+        onRemoveParticipant={roomSession.removeParticipant}
         onSendReaction={roomSession.sendReaction}
         screenSignals={roomSession.screenSignals}
         callSignals={roomSession.callSignals}

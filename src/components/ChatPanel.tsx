@@ -6,9 +6,12 @@ type ChatPanelProps = {
   messages: ChatMessage[]
   participantId: string
   onSend: (text: string) => Promise<{ ok: true } | { ok: false; message: string }>
+  embedded?: boolean
+  typingNickname?: string | null
+  onTypingChange?: (isTyping: boolean) => void
 }
 
-export function ChatPanel({ messages, participantId, onSend }: ChatPanelProps) {
+export function ChatPanel({ messages, participantId, onSend, embedded = false, typingNickname = null, onTypingChange }: ChatPanelProps) {
   const [collapsed, setCollapsed] = useState(false)
   const [unread, setUnread] = useState(0)
   const [draft, setDraft] = useState('')
@@ -16,6 +19,17 @@ export function ChatPanel({ messages, participantId, onSend }: ChatPanelProps) {
   const [sending, setSending] = useState(false)
   const seenIds = useRef(new Set(messages.map((message) => message.id)))
   const bottomRef = useRef<HTMLDivElement>(null)
+  const typingRef = useRef(false)
+
+  useEffect(() => {
+    if (draft.trim() && !typingRef.current) { typingRef.current = true; onTypingChange?.(true) }
+    if (!draft.trim() && typingRef.current) { typingRef.current = false; onTypingChange?.(false) }
+    if (!draft.trim()) return
+    const timer = window.setTimeout(() => { typingRef.current = false; onTypingChange?.(false) }, 2_800)
+    return () => window.clearTimeout(timer)
+  }, [draft, onTypingChange])
+
+  useEffect(() => () => { if (typingRef.current) onTypingChange?.(false) }, [onTypingChange])
 
   useEffect(() => {
     let incoming = 0
@@ -38,7 +52,7 @@ export function ChatPanel({ messages, participantId, onSend }: ChatPanelProps) {
     setSending(true)
     setError('')
     const result = await onSend(draft)
-    if (result.ok) setDraft('')
+    if (result.ok) { setDraft(''); typingRef.current = false; onTypingChange?.(false) }
     else setError(result.message)
     setSending(false)
   }
@@ -51,14 +65,14 @@ export function ChatPanel({ messages, participantId, onSend }: ChatPanelProps) {
   }
 
   return (
-    <section className={`chat-panel${collapsed ? ' is-collapsed' : ''}`} aria-labelledby="chat-title">
-      <div className="chat-panel-heading">
+    <section className={`chat-panel${collapsed ? ' is-collapsed' : ''}${embedded ? ' chat-panel-embedded' : ''}`} aria-labelledby="chat-title">
+      {!embedded && <div className="chat-panel-heading">
         <div className="chat-heading-copy"><MessageCircle size={17} aria-hidden="true" /><div><span className="panel-kicker">ROOM CONVERSATION</span><h2 id="chat-title">Chat</h2></div></div>
         <button className="chat-collapse-button" type="button" aria-expanded={!collapsed} aria-controls="chat-content" onClick={() => { setCollapsed((value) => !value); setUnread(0) }}>
           {collapsed && unread > 0 && <span className="chat-unread-count" aria-label={`${unread} unread messages`}>{unread > 99 ? '99+' : unread}</span>}
           {collapsed ? <><span>Open chat</span><ChevronDown size={16} /></> : <><span>Collapse</span><ChevronUp size={16} /></>}
         </button>
-      </div>
+      </div>}
       <div id="chat-content" className="chat-content" hidden={collapsed}>
         <ol className="chat-messages" aria-live="polite" aria-relevant="additions text">
           {messages.length === 0 && <li className="chat-empty">Your room conversation starts here.</li>}
@@ -71,6 +85,7 @@ export function ChatPanel({ messages, participantId, onSend }: ChatPanelProps) {
           })}
           <li className="chat-scroll-anchor" aria-hidden="true"><div ref={bottomRef} /></li>
         </ol>
+        {typingNickname && <p className="chat-typing" aria-live="polite"><span />{typingNickname} is typing…</p>}
         <form className="chat-compose" onSubmit={(event) => void send(event)}>
           <label className="sr-only" htmlFor="chat-message">Write a message</label>
           <textarea id="chat-message" rows={2} maxLength={500} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={onKeyDown} placeholder="Write a message… (Enter to send)" />

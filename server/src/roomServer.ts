@@ -24,7 +24,11 @@ export type Participant = {
   isHost: boolean
   connected: boolean
   mediaState: ParticipantMediaState
+  pingMs: number | null
+  buffering: boolean
 }
+
+export type QueueItem = { id: string; videoId: string; url: string; addedBy: string; nickname: string; createdAt: number }
 
 export type ParticipantMediaState = { microphone: boolean; camera: boolean }
 
@@ -38,6 +42,7 @@ export type RoomSnapshot = {
   activePanel: 'room' | 'youtube'
   screenShare: ScreenShareState | null
   messages: ChatMessage[]
+  queue: QueueItem[]
 }
 
 export type ChatMessage = { id: string; senderId: string; senderNickname: string; text: string; createdAt: number }
@@ -91,6 +96,9 @@ export type RoomErrorCode =
   | 'participant-already-connected'
   | 'not-host'
   | 'too-many-attempts'
+  | 'queue-full'
+  | 'queue-rate-limited'
+  | 'participant-removed'
   | 'server-error'
 
 export type RoomResult<T> =
@@ -103,6 +111,8 @@ type ServerParticipant = {
   socketId: string | null
   connected: boolean
   mediaState: ParticipantMediaState
+  pingMs: number | null
+  buffering: boolean
   disconnectTimer?: NodeJS.Timeout
 }
 
@@ -119,6 +129,8 @@ type ServerRoom = {
   activePanel: 'room' | 'youtube'
   screenShare: ScreenShareState | null
   messages: ChatMessage[]
+  queue: QueueItem[]
+  removedIds: Set<string>
   emptyTimer?: NodeJS.Timeout
 }
 
@@ -132,6 +144,8 @@ export type RoomServerOptions = {
   reconnectGraceMs?: number
   chatRateLimitMax?: number
   chatRateLimitWindowMs?: number
+  queueRateLimitMax?: number
+  queueRateLimitWindowMs?: number
 }
 
 function positiveInteger(value: string | undefined, fallback: number): number {
@@ -211,12 +225,15 @@ function snapshot(room: ServerRoom): RoomSnapshot {
     activePanel: room.activePanel,
     screenShare: room.screenShare,
     messages: room.messages.map((message) => ({ ...message })),
+    queue: room.queue.map((item) => ({ ...item })),
     participants: [...room.participants.values()].map((participant) => ({
       id: participant.id,
       nickname: participant.nickname,
       isHost: participant.id === room.hostParticipantId,
       connected: participant.connected,
       mediaState: { ...participant.mediaState },
+      pingMs: participant.pingMs,
+      buffering: participant.buffering,
     })),
   }
 }
@@ -239,6 +256,8 @@ export function createRoomServer(options: RoomServerOptions = {}) {
   const reconnectGraceMs = options.reconnectGraceMs ?? positiveInteger(process.env.ROOM_RECONNECT_GRACE_MS, DEFAULT_RECONNECT_GRACE_MS)
   const chatRateLimitMax = options.chatRateLimitMax ?? 5
   const chatRateLimitWindowMs = options.chatRateLimitWindowMs ?? 5_000
+  const queueRateLimitMax = options.queueRateLimitMax ?? 8
+  const queueRateLimitWindowMs = options.queueRateLimitWindowMs ?? 5_000
   const app = express()
   app.disable('x-powered-by')
   app.use(express.json({ limit: '8kb' }))
@@ -260,6 +279,12 @@ export function createRoomServer(options: RoomServerOptions = {}) {
   const joinAttempts = new Map<string, { startedAt: number; count: number }>()
   const chatAttempts = new Map<string, number[]>()
   const reactionAttempts = new Map<string, number[]>()
+  const queueAttempts = new Map<string, number[]>()
+  const pingAttempts = new Map<string, number>()
+  const pingMeasureAttempts = new Map<string, number>()
+  const bufferingAttempts = new Map<string, number>()
+  const typingTimers = new Map<string, NodeJS.Timeout>()
+  const typingRate = new Map<string, number>()
 
   function cleanHistory(now = Date.now()) {
     for (const [key, entry] of roomHistory) if (entry.expiresAt <= now) roomHistory.delete(key)
@@ -302,6 +327,12 @@ export function createRoomServer(options: RoomServerOptions = {}) {
     roomsByCode.delete(room.code)
     for (const key of chatAttempts.keys()) if (key.startsWith(`${room.id}:`)) chatAttempts.delete(key)
     for (const key of reactionAttempts.keys()) if (key.startsWith(`${room.id}:`)) reactionAttempts.delete(key)
+    for (const key of queueAttempts.keys()) if (key.startsWith(`${room.id}:`)) queueAttempts.delete(key)
+    for (const key of pingAttempts.keys()) if (key.startsWith(`${room.id}:`)) pingAttempts.delete(key)
+    for (const key of pingMeasureAttempts.keys()) if (key.startsWith(`${room.id}:`)) pingMeasureAttempts.delete(key)
+    for (const key of bufferingAttempts.keys()) if (key.startsWith(`${room.id}:`)) bufferingAttempts.delete(key)
+    for (const key of typingRate.keys()) if (key.startsWith(`${room.id}:`)) typingRate.delete(key)
+    for (const [key, timer] of typingTimers) if (key.startsWith(`${room.id}:`)) { clearTimeout(timer); typingTimers.delete(key) }
   }
 
   function expireRoom(room: ServerRoom) {
@@ -332,6 +363,12 @@ export function createRoomServer(options: RoomServerOptions = {}) {
 
   function removeParticipant(room: ServerRoom, participant: ServerParticipant) {
     clearParticipantTimer(participant)
+    const typingKey = `${room.id}:${participant.id}`
+    const typingTimer = typingTimers.get(typingKey)
+    if (typingTimer) clearTimeout(typingTimer)
+    typingTimers.delete(typingKey)
+    typingRate.delete(typingKey)
+    io.to(room.id).emit('chat:typing', { participantId: participant.id, nickname: participant.nickname, isTyping: false })
     if (room.screenShare?.sharerId === participant.id) room.screenShare = null
     room.participants.delete(participant.id)
     emitNotice(room, 'left', participant.nickname)
@@ -392,8 +429,10 @@ export function createRoomServer(options: RoomServerOptions = {}) {
         activePanel: 'room',
         screenShare: null,
         messages: [],
+        queue: [],
+        removedIds: new Set(),
       }
-      const participant: ServerParticipant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true, mediaState: { microphone: false, camera: false } }
+      const participant: ServerParticipant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true, mediaState: { microphone: false, camera: false }, pingMs: null, buffering: false }
       room.participants.set(participant.id, participant)
       roomsById.set(room.id, room)
       roomsByCode.set(room.code, room)
@@ -418,6 +457,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
       const result = findRoomByCode(code)
       if (!result.ok) return ack?.(result)
       const room = result.data
+      if (room.removedIds.has(identity.participantId)) return ack?.(failure('participant-removed', 'The host removed this participant from the room.'))
       if (socket.data.roomId && socket.data.roomId !== room.id) return ack?.(failure('already-in-room', 'Leave your current room before joining another.'))
 
       const existingParticipant = room.participants.get(identity.participantId)
@@ -434,6 +474,8 @@ export function createRoomServer(options: RoomServerOptions = {}) {
         existingParticipant.socketId = socket.id
         existingParticipant.connected = true
         existingParticipant.mediaState = { microphone: false, camera: false }
+        existingParticipant.pingMs = null
+        existingParticipant.buffering = false
         participant = existingParticipant
         if (replacedSocketId) {
           const replacedSocket = io.sockets.sockets.get(replacedSocketId)
@@ -446,7 +488,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
           }
         }
       } else {
-        participant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true, mediaState: { microphone: false, camera: false } }
+        participant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true, mediaState: { microphone: false, camera: false }, pingMs: null, buffering: false }
         room.participants.set(participant.id, participant)
       }
       socket.join(room.id)
@@ -513,10 +555,108 @@ export function createRoomServer(options: RoomServerOptions = {}) {
       recent.push(now)
       chatAttempts.set(rateKey, recent)
       const message: ChatMessage = { id: randomUUID(), senderId: participant.id, senderNickname: participant.nickname, text, createdAt: now }
+      const typingKey = `${room.id}:${participant.id}`
+      const typingTimer = typingTimers.get(typingKey)
+      if (typingTimer) clearTimeout(typingTimer)
+      typingTimers.delete(typingKey)
+      socket.to(room.id).emit('chat:typing', { participantId: participant.id, nickname: participant.nickname, isTyping: false })
       room.messages.push(message)
       if (room.messages.length > 100) room.messages.splice(0, room.messages.length - 100)
       io.to(room.id).emit('chat:message', message)
       ack?.(success({ message }))
+    })
+
+    socket.on('chat:typing', (input: unknown) => {
+      if (!isRecord(input) || typeof input.roomId !== 'string' || !UUID_PATTERN.test(input.roomId) || typeof input.isTyping !== 'boolean') return
+      const room = roomsById.get(input.roomId)
+      const participantId = typeof socket.data.participantId === 'string' ? socket.data.participantId : ''
+      const participant = room?.participants.get(participantId)
+      if (!room || socket.data.roomId !== room.id || !participant?.connected || participant.socketId !== socket.id) return
+      const key = `${room.id}:${participant.id}`
+      const now = Date.now()
+      const lastTypedAt = typingRate.get(key)
+      if (lastTypedAt !== undefined && now - lastTypedAt < (input.isTyping ? 200 : 80)) return
+      typingRate.set(key, now)
+      if (input.isTyping) {
+        const oldTimer = typingTimers.get(key)
+        if (oldTimer) clearTimeout(oldTimer)
+        socket.to(room.id).emit('chat:typing', { participantId: participant.id, nickname: participant.nickname, isTyping: true })
+        const timer = setTimeout(() => {
+          typingTimers.delete(key)
+          io.to(room.id).emit('chat:typing', { participantId: participant.id, nickname: participant.nickname, isTyping: false })
+        }, 3_000)
+        timer.unref()
+        typingTimers.set(key, timer)
+      } else {
+        const timer = typingTimers.get(key)
+        if (timer) clearTimeout(timer)
+        typingTimers.delete(key)
+        socket.to(room.id).emit('chat:typing', { participantId: participant.id, nickname: participant.nickname, isTyping: false })
+      }
+    })
+
+    socket.on('ping:measure', (input: unknown, ack?: (result: { ok: boolean; serverTime: number }) => void) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.({ ok: false, serverTime: Date.now() })
+      const room = roomResult.data
+      const key = `${room.id}:${socket.data.participantId as string}`
+      const now = Date.now()
+      if (now - (pingMeasureAttempts.get(key) ?? 0) < 2_000) return ack?.({ ok: false, serverTime: now })
+      pingMeasureAttempts.set(key, now)
+      ack?.({ ok: true, serverTime: Date.now() })
+    })
+
+    socket.on('playback:buffering', (input: unknown) => {
+      if (!isRecord(input) || typeof input.roomId !== 'string' || !UUID_PATTERN.test(input.roomId) || typeof input.buffering !== 'boolean') return
+      const room = roomsById.get(input.roomId)
+      const participantId = typeof socket.data.participantId === 'string' ? socket.data.participantId : ''
+      const participant = room?.participants.get(participantId)
+      if (!room || socket.data.roomId !== room.id || !participant?.connected || participant.socketId !== socket.id) return
+      const key = `${room.id}:${participant.id}`
+      const now = Date.now()
+      if (participant.buffering === input.buffering || (input.buffering && now - (bufferingAttempts.get(key) ?? 0) < 400)) return
+      bufferingAttempts.set(key, now)
+      participant.buffering = input.buffering
+      emitState(room)
+    })
+
+    socket.on('ping:report', (input: unknown) => {
+      if (!isRecord(input) || typeof input.roomId !== 'string' || !UUID_PATTERN.test(input.roomId) || typeof input.pingMs !== 'number' || !Number.isFinite(input.pingMs) || input.pingMs < 0 || input.pingMs > 60_000) return
+      const room = roomsById.get(input.roomId)
+      const participantId = typeof socket.data.participantId === 'string' ? socket.data.participantId : ''
+      const participant = room?.participants.get(participantId)
+      if (!room || socket.data.roomId !== room.id || !participant?.connected || participant.socketId !== socket.id) return
+      const key = `${room.id}:${participant.id}`
+      const now = Date.now()
+      if (now - (pingAttempts.get(key) ?? 0) < 2_000) return
+      pingAttempts.set(key, now)
+      participant.pingMs = Math.round(input.pingMs)
+      emitState(room)
+    })
+
+    socket.on('room:remove-participant', (input: unknown, ack?: Ack<{ removed: true }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      if (!isRecord(input) || typeof input.hostToken !== 'string' || input.hostToken.length < 32 || input.hostToken.length > 128 || typeof input.targetParticipantId !== 'string' || !UUID_PATTERN.test(input.targetParticipantId)) return ack?.(failure('not-host', 'Only the room creator can remove participants.'))
+      const room = roomResult.data
+      const actorId = socket.data.participantId as string
+      if (actorId !== room.hostParticipantId || !tokenMatches(room, input.hostToken)) return ack?.(failure('not-host', 'Only the room creator can remove participants.'))
+      const targetId = input.targetParticipantId.toLowerCase()
+      const target = room.participants.get(targetId)
+      if (!target || targetId === room.hostParticipantId || targetId === actorId) return ack?.(failure('not-room-member', 'That participant is not in this room.'))
+      room.removedIds.add(targetId)
+      if (target.socketId) {
+        const targetSocket = io.sockets.sockets.get(target.socketId)
+        targetSocket?.emit('room:removed', { code: room.code })
+        if (targetSocket) {
+          targetSocket.data.roomId = undefined
+          targetSocket.data.participantId = undefined
+          void targetSocket.leave(room.id)
+          targetSocket.disconnect(true)
+        }
+      }
+      removeParticipant(room, target)
+      ack?.(success({ removed: true }))
     })
 
     socket.on('reaction:send', (input: unknown, ack?: Ack<{ accepted: true }>) => {
@@ -542,6 +682,63 @@ export function createRoomServer(options: RoomServerOptions = {}) {
       const reaction: ReactionEvent = { id: randomUUID(), roomId: room.id, senderId: participant.id, senderNickname: participant.nickname, emoji: input.emoji as ReactionEmoji, createdAt: now }
       io.to(room.id).emit('reaction:show', reaction)
       ack?.(success({ accepted: true }))
+    })
+
+    socket.on('queue:add', (input: unknown, ack?: Ack<{ item: QueueItem }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      if (!isRecord(input) || typeof input.url !== 'string' || input.url.length > 2_048) return ack?.(failure('invalid-video-url', 'Paste a supported YouTube video URL.'))
+      const room = roomResult.data
+      const participant = room.participants.get(socket.data.participantId as string)!
+      const videoId = parseYouTubeVideoId(input.url)
+      if (!videoId) return ack?.(failure('invalid-video-url', 'Use a YouTube watch, youtu.be, shorts, or embed video URL.'))
+      if (room.queue.length >= 20) return ack?.(failure('queue-full', 'The queue is full. Remove a video before adding another.'))
+      const key = `${room.id}:${participant.id}`
+      const now = Date.now()
+      const recent = (queueAttempts.get(key) ?? []).filter((at) => now - at < queueRateLimitWindowMs)
+      if (recent.length >= queueRateLimitMax) return ack?.(failure('queue-rate-limited', 'You are changing the queue too quickly. Wait a moment.'))
+      recent.push(now)
+      queueAttempts.set(key, recent)
+      const item: QueueItem = { id: randomUUID(), videoId, url: input.url.trim(), addedBy: participant.id, nickname: participant.nickname, createdAt: now }
+      room.queue.push(item)
+      emitState(room)
+      ack?.(success({ item }))
+    })
+
+    socket.on('queue:remove', (input: unknown, ack?: Ack<{ removed: true }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      if (!isRecord(input) || typeof input.itemId !== 'string' || !UUID_PATTERN.test(input.itemId)) return ack?.(failure('invalid-playback-command', 'Choose a valid queue item.'))
+      const room = roomResult.data
+      const participantId = socket.data.participantId as string
+      const key = `${room.id}:${participantId}`
+      const now = Date.now()
+      const recent = (queueAttempts.get(key) ?? []).filter((at) => now - at < queueRateLimitWindowMs)
+      if (recent.length >= queueRateLimitMax) return ack?.(failure('queue-rate-limited', 'You are changing the queue too quickly. Wait a moment.'))
+      recent.push(now)
+      queueAttempts.set(key, recent)
+      const before = room.queue.length
+      room.queue = room.queue.filter((item) => item.id !== input.itemId)
+      if (before === room.queue.length) return ack?.(failure('invalid-playback-command', 'That video is no longer in the queue.'))
+      emitState(room)
+      ack?.(success({ removed: true }))
+    })
+
+    socket.on('queue:ended', (input: unknown, ack?: Ack<{ playback: PlaybackState; advanced: boolean }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      if (!isRecord(input) || typeof input.videoId !== 'string' || !/^[\w-]{11}$/.test(input.videoId) || typeof input.version !== 'number' || !Number.isSafeInteger(input.version)) return ack?.(failure('invalid-playback-command', 'The completed video state was invalid.'))
+      const room = roomResult.data
+      if (room.playback.videoId !== input.videoId || room.playback.version !== input.version || !room.playback.playing) return ack?.(success({ playback: playbackSnapshot(room.playback), advanced: false }))
+      const now = Date.now()
+      const next = room.queue.shift()
+      room.playback = next
+        ? { videoId: next.videoId, playing: true, position: 0, updatedAt: now, serverNow: now, version: room.playback.version + 1 }
+        : { ...playbackSnapshot(room.playback, now), playing: false, updatedAt: now, serverNow: now, version: room.playback.version + 1 }
+      emitState(room)
+      const playback = playbackSnapshot(room.playback, now)
+      io.to(room.id).emit('playback:state', { roomId: room.id, playback })
+      ack?.(success({ playback, advanced: Boolean(next) }))
     })
 
     socket.on('playback:load-video', (input: unknown, ack?: Ack<{ playback: PlaybackState }>) => {
@@ -717,6 +914,13 @@ export function createRoomServer(options: RoomServerOptions = {}) {
       participant.connected = false
       participant.socketId = null
       participant.mediaState = { microphone: false, camera: false }
+      participant.pingMs = null
+      participant.buffering = false
+      const typingKey = `${room.id}:${participant.id}`
+      const typingTimer = typingTimers.get(typingKey)
+      if (typingTimer) clearTimeout(typingTimer)
+      typingTimers.delete(typingKey)
+      socket.to(room.id).emit('chat:typing', { participantId: participant.id, nickname: participant.nickname, isTyping: false })
       participant.disconnectTimer = setTimeout(() => {
         if (roomsById.get(room.id) === room && room.participants.get(participant.id) === participant && !participant.connected) {
           removeParticipant(room, participant)

@@ -46,6 +46,9 @@ export function useRoomSession(nickname: string | null, participantId: string) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [connectionState, setConnectionState] = useState<ConnectionState>('offline')
+  const [myPingMs, setMyPingMs] = useState<number | null>(null)
+  const pingAverageRef = useRef<number | null>(null)
+  const [typingNickname, setTypingNickname] = useState<string | null>(null)
   const [screenSignals, setScreenSignals] = useState<ScreenShareSignalMessage[]>([])
   const [callSignals, setCallSignals] = useState<CallSignalMessage[]>([])
   const [reactions, setReactions] = useState<ReactionEvent[]>([])
@@ -178,6 +181,19 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       const currentRoom = roomRef.current
       if (!currentRoom || !currentRoom.participants.some((participant) => participant.id === message.senderId)) return
       updateRoom({ ...currentRoom, messages: mergeMessages(currentRoom.messages, [message]) })
+      if (message.senderId !== participantId) setTypingNickname(null)
+    })
+    socket.on('chat:typing', (message: { participantId: string; nickname: string; isTyping: boolean }) => {
+      if (message.participantId === participantId) return
+      setTypingNickname(message.isTyping ? message.nickname : null)
+    })
+    socket.on('room:removed', (message: { code: string }) => {
+      if (message.code !== activeCodeRef.current) return
+      activeCodeRef.current = null
+      hostTokenRef.current = null
+      updateRoom(null)
+      setError('The host removed you from this room. You cannot rejoin with this participant ID.')
+      forgetRoomCodeInUrl()
     })
     socket.on('reaction:show', receiveReaction)
     socket.on('room:notice', (notice: RoomNotice) => {
@@ -201,7 +217,30 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     })
     socketRef.current = socket
     return socket
-  }, [receiveReaction, rejoinActiveRoom, updatePlayback, updateRoom])
+  }, [participantId, receiveReaction, rejoinActiveRoom, updatePlayback, updateRoom])
+
+  useEffect(() => {
+    if (!room || connectionState !== 'connected') { setMyPingMs(null); pingAverageRef.current = null; return }
+    let active = true
+    const runPing = async () => {
+      const socket = getSocket()
+      if (!socket.connected) return
+      const started = performance.now()
+      try {
+        const result = await socket.timeout(4_000).emitWithAck('ping:measure', { roomId: room.id, participantId }) as { ok?: boolean }
+        if (!active || result.ok !== true) return
+        const sample = Math.max(0, Math.round(performance.now() - started))
+        const average = pingAverageRef.current === null ? sample : pingAverageRef.current * 0.7 + sample * 0.3
+        pingAverageRef.current = average
+        const smooth = Math.round(average)
+        setMyPingMs(smooth)
+        socket.emit('ping:report', { roomId: room.id, pingMs: smooth })
+      } catch { if (active) setMyPingMs(null) }
+    }
+    void runPing()
+    const timer = window.setInterval(() => void runPing(), 4_000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [room?.id, connectionState, getSocket, participantId])
 
   const createRoom = useCallback(async () => {
     const identity = identityRef.current
@@ -398,6 +437,67 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     }
   }, [emitRequest, getSocket, updateRoom])
 
+  const sendChatTyping = useCallback((isTyping: boolean) => {
+    const currentRoom = roomRef.current
+    if (!currentRoom || !identityRef.current) return
+    getSocket().emit('chat:typing', { roomId: currentRoom.id, isTyping })
+  }, [getSocket])
+
+  const sendPlaybackEnded = useCallback(async (videoId: string, version: number) => {
+    const currentRoom = roomRef.current
+    if (!currentRoom || !identityRef.current) return
+    try {
+      const result = await emitRequest<{ playback: PlaybackState; advanced: boolean }>(getSocket(), 'queue:ended', { roomId: currentRoom.id, participantId: identityRef.current.participantId, videoId, version })
+      if (result.ok) updatePlayback(currentRoom.id, result.data.playback)
+    } catch { /* another participant or reconnect can report the same end; server versioning makes it idempotent */ }
+  }, [emitRequest, getSocket, updatePlayback])
+
+  const sendPlaybackBuffering = useCallback((buffering: boolean) => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) return
+    getSocket().emit('playback:buffering', { roomId: currentRoom.id, participantId: identity.participantId, buffering })
+  }, [getSocket])
+
+  const addQueueItem = useCallback(async (url: string): Promise<PlaybackActionResult> => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) return { ok: false, message: 'Join a room before editing the queue.' }
+    try {
+      const result = await emitRequest<{ item: RoomSnapshot['queue'][number] }>(getSocket(), 'queue:add', { roomId: currentRoom.id, participantId: identity.participantId, url })
+      if (!result.ok) return { ok: false, message: result.error.message }
+      const latest = roomRef.current
+      if (latest?.id === currentRoom.id && !latest.queue.some((item) => item.id === result.data.item.id)) updateRoom({ ...latest, queue: [...latest.queue, result.data.item] })
+      return { ok: true }
+    } catch (requestError) { return { ok: false, message: requestError instanceof Error ? requestError.message : 'Could not add this video.' } }
+  }, [emitRequest, getSocket, updateRoom])
+
+  const removeQueueItem = useCallback(async (itemId: string): Promise<PlaybackActionResult> => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) return { ok: false, message: 'Join a room before editing the queue.' }
+    try {
+      const result = await emitRequest<{ removed: true }>(getSocket(), 'queue:remove', { roomId: currentRoom.id, participantId: identity.participantId, itemId })
+      if (!result.ok) return { ok: false, message: result.error.message }
+      const latest = roomRef.current
+      if (latest?.id === currentRoom.id) updateRoom({ ...latest, queue: latest.queue.filter((item) => item.id !== itemId) })
+      return { ok: true }
+    } catch (requestError) { return { ok: false, message: requestError instanceof Error ? requestError.message : 'Could not remove this video.' } }
+  }, [emitRequest, getSocket, updateRoom])
+
+  const removeParticipant = useCallback(async (targetParticipantId: string): Promise<PlaybackActionResult> => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) return { ok: false, message: 'Join a room before managing participants.' }
+    let hostToken = hostTokenRef.current
+    if (!hostToken) { try { hostToken = window.sessionStorage.getItem(hostTokenKey(currentRoom.code)) } catch { hostToken = null } }
+    if (!hostToken) return { ok: false, message: 'The host secret is unavailable in this tab.' }
+    try {
+      const result = await emitRequest<{ removed: true }>(getSocket(), 'room:remove-participant', { roomId: currentRoom.id, participantId: identity.participantId, hostToken, targetParticipantId })
+      return result.ok ? { ok: true } : { ok: false, message: result.error.message }
+    } catch (requestError) { return { ok: false, message: requestError instanceof Error ? requestError.message : 'Could not remove this participant.' } }
+  }, [emitRequest, getSocket])
+
   const sendReaction = useCallback(async (emoji: ReactionEmoji): Promise<PlaybackActionResult> => {
     const currentRoom = roomRef.current
     if (!currentRoom || !identityRef.current) return { ok: false, message: 'Join a room before reacting.' }
@@ -535,5 +635,5 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     }
   }, [])
 
-  return { room, notices, error, busy, connectionState, screenSignals, callSignals, reactions, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, sendChatMessage, sendReaction, openYouTube, startScreenShare, stopScreenShare, getScreenShareIceServers, sendScreenShareSignal, getCallIceServers, updateCallMediaState, sendCallSignal, clearError: () => setError('') }
+  return { room, notices, error, busy, connectionState, myPingMs, typingNickname, screenSignals, callSignals, reactions, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, sendPlaybackEnded, sendPlaybackBuffering, sendChatMessage, sendChatTyping, addQueueItem, removeQueueItem, removeParticipant, sendReaction, openYouTube, startScreenShare, stopScreenShare, getScreenShareIceServers, sendScreenShareSignal, getCallIceServers, updateCallMediaState, sendCallSignal, clearError: () => setError('') }
 }
