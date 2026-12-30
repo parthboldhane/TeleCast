@@ -578,3 +578,12 @@ h1, h2, p { margin-top: 0; }
 .side-panel-content[hidden] { display: none; }
 .room-toolbar .reaction-tray-compact .reaction-attribution { margin: 1px 0 0; color: #737f99; font-size: 7px; line-height: 1; text-align: center; white-space: nowrap; }
 .room-toolbar .reaction-tray-compact .reaction-attribution a { color: #99a9dd; }
+.popup-toggle { flex: 0 0 auto; }
+.message-popup-stack { min-width: 0; display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.message-popup { min-width: 0; padding: 7px 10px; border: 1px solid rgba(158,180,245,.2); border-radius: 9px; background: rgba(9,14,26,.91); box-shadow: 0 7px 22px rgba(0,0,0,.28); color: #dfe6f8; animation: message-popup-in .16s ease-out both; }
+.message-popup strong { display: block; overflow: hidden; margin-bottom: 2px; color: #aebfff; font-size: 9px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.message-popup p { display: -webkit-box; overflow: hidden; margin: 0; color: #e4e9f6; font-size: 10px; line-height: 1.4; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.message-popup-stack.is-overlay { position: absolute; z-index: 4; left: 12px; bottom: 12px; width: min(370px,calc(100% - 24px)); max-height: calc(100% - 24px); overflow: hidden; }
+.youtube-screen > .message-popup-stack { flex: 0 0 auto; margin-top: 6px; }
+.room-idle-stage > .message-popup-stack { width: min(440px,100%); margin-top: 20px; }
+@keyframes message-popup-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }

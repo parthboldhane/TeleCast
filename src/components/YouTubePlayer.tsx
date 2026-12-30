@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { LoaderCircle, Maximize2, Minimize2, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { loadYouTubeIframeApi } from '../utils/youtubeApi'
 import { estimateServerClockOffset, getPlaybackTargetPosition } from '../utils/playbackMath'
-import type { PlaybackState } from '../types/rooms'
+import type { ChatMessage, PlaybackState } from '../types/rooms'
+import { MessagePopups } from './MessagePopups'
 
 type PlaybackAction = 'play' | 'pause' | 'seek'
 type ActionResult = { ok: true } | { ok: false; message: string }
@@ -12,6 +13,7 @@ type YouTubePlayerProps = {
   onCommand: (action: PlaybackAction, position?: number) => Promise<ActionResult>
   onEnded?: (videoId: string, version: number) => void
   onBufferingChange?: (buffering: boolean) => void
+  messagePopups?: ChatMessage[]
 }
 
 type PendingSeek = { target: number; requestedAt: number }
@@ -30,7 +32,7 @@ function errorMessage(code: number) {
   return 'YouTube could not load this video. Try another video.'
 }
 
-export function YouTubePlayer({ playback, onLoadVideo, onCommand, onEnded, onBufferingChange }: YouTubePlayerProps) {
+export function YouTubePlayer({ playback, onLoadVideo, onCommand, onEnded, onBufferingChange, messagePopups = [] }: YouTubePlayerProps) {
   const mountRef = useRef<HTMLDivElement>(null)
   const screenRef = useRef<HTMLDivElement>(null)
   const playerRef = useRef<YT.Player | null>(null)
@@ -428,6 +430,7 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand, onEnded, onBuf
           {fullscreen ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
         </button>
         </div>
+        <MessagePopups messages={messagePopups} />
       </div>
       {!playerReady && !playerError && <p className="youtube-player-loading"><LoaderCircle size={16} className="spin" /> Loading YouTube player…</p>}
       {playerReady && !playback.videoId && <p className="youtube-player-empty"><Volume2 size={16} /> Paste a YouTube link to start your shared watch.</p>}

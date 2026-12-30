@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, Copy, DoorOpen, Expand, Link2, Play, Share2, UsersRound, X } from 'lucide-react'
+import { Bell, BellOff, Check, Copy, DoorOpen, Expand, Link2, Play, Share2, UsersRound, X } from 'lucide-react'
 import { Brand } from '../components/Brand'
 import { YouTubePlayer } from '../components/YouTubePlayer'
 import { ScreenSharePanel } from '../components/ScreenSharePanel'
 import { ReactionPicker } from '../components/ReactionLayer'
 import { RoomSidePanel } from '../components/RoomSidePanel'
+import { MessagePopups } from '../components/MessagePopups'
 import type { CallSignalMessage, ChatMessage, ParticipantMediaState, PlaybackState, ReactionEmoji, ReactionEvent, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
 import type { RoomNotice, RoomSnapshot } from '../types/rooms'
 import { createRoomInvitationUrl } from '../utils/roomLinks'
@@ -46,6 +47,13 @@ type RoomPageProps = {
   onClose: () => void
 }
 
+const POPUP_PREFERENCE_KEY = 'telecast.messagePopups.enabled'
+
+function readPopupPreference() {
+  try { return window.localStorage.getItem(POPUP_PREFERENCE_KEY) !== 'false' }
+  catch { return true }
+}
+
 export function RoomPage({ room, participantId, notices, error, busy, connectionState, playback, messages, reactions, activePanel, onOpenYouTube, onLoadVideo, onPlaybackCommand, onPlaybackEnded, onBufferingChange, onSendChatMessage, onTypingChange, typingNickname, myPingMs, onAddQueue, onRemoveQueue, onRemoveParticipant, onSendReaction, screenSignals, callSignals, onGetCallIceServers, onSendCallSignal, onUpdateCallMediaState, onStartScreenShare, onStopScreenShare, getScreenShareIceServers, sendScreenShareSignal, onLeave, onClose }: RoomPageProps) {
   const roomElement = useRef<HTMLElement>(null)
   const [copied, setCopied] = useState<'code' | 'link' | null>(null)
@@ -54,6 +62,11 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
   const [theatre, setTheatre] = useState(false)
   const [openError, setOpenError] = useState('')
   const [reactionError, setReactionError] = useState('')
+  const [messagePopupsEnabled, setMessagePopupsEnabled] = useState(readPopupPreference)
+  const [messagePopups, setMessagePopups] = useState<ChatMessage[]>([])
+  const seenMessageIdsRef = useRef(new Set(messages.map((message) => message.id)))
+  const popupListRef = useRef<ChatMessage[]>([])
+  const popupTimersRef = useRef(new Map<string, number>())
   const [shareTarget, setShareTarget] = useState<HTMLElement | null>(null)
   const [callTarget, setCallTarget] = useState<HTMLElement | null>(null)
   const setShareTargetRef = useCallback((node: HTMLSpanElement | null) => setShareTarget(node), [])
@@ -69,6 +82,53 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
     document.addEventListener('fullscreenchange', updateFullscreen)
     return () => document.removeEventListener('fullscreenchange', updateFullscreen)
   }, [])
+
+  useEffect(() => {
+    try { window.localStorage.setItem(POPUP_PREFERENCE_KEY, String(messagePopupsEnabled)) } catch { /* storage is optional */ }
+  }, [messagePopupsEnabled])
+
+  useEffect(() => {
+    const incoming = messages.filter((message) => {
+      if (seenMessageIdsRef.current.has(message.id)) return false
+      seenMessageIdsRef.current.add(message.id)
+      return message.senderId !== participantId
+    })
+    if (!messagePopupsEnabled || incoming.length === 0) return
+    const next = [...popupListRef.current, ...incoming].slice(-3)
+    const nextIds = new Set(next.map((message) => message.id))
+    for (const previous of popupListRef.current) {
+      if (nextIds.has(previous.id)) continue
+      const timer = popupTimersRef.current.get(previous.id)
+      if (timer !== undefined) window.clearTimeout(timer)
+      popupTimersRef.current.delete(previous.id)
+    }
+    popupListRef.current = next
+    setMessagePopups(next)
+    for (const message of incoming) {
+      const timer = window.setTimeout(() => {
+        popupTimersRef.current.delete(message.id)
+        popupListRef.current = popupListRef.current.filter((item) => item.id !== message.id)
+        setMessagePopups(popupListRef.current)
+      }, 5_000)
+      popupTimersRef.current.set(message.id, timer)
+    }
+  }, [messages, messagePopupsEnabled, participantId])
+
+  useEffect(() => () => {
+    for (const timer of popupTimersRef.current.values()) window.clearTimeout(timer)
+    popupTimersRef.current.clear()
+  }, [])
+
+  function toggleMessagePopups() {
+    const next = !messagePopupsEnabled
+    setMessagePopupsEnabled(next)
+    if (!next) {
+      for (const timer of popupTimersRef.current.values()) window.clearTimeout(timer)
+      popupTimersRef.current.clear()
+      popupListRef.current = []
+      setMessagePopups([])
+    }
+  }
 
   async function copyValue(kind: 'code' | 'link', value: string) {
     try { await navigator.clipboard.writeText(value); setCopied(kind); window.setTimeout(() => setCopied(null), 1800) }
@@ -109,8 +169,8 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
     <div className="room-workspace">
       <section className="room-stage-column" aria-label="Shared media">
         <div className={`room-media-stage${room.screenShare ? ' stage-is-sharing' : ''}${activePanel === 'youtube' ? ' stage-youtube-open' : ''}`}>
-          <ScreenSharePanel room={room} participantId={participantId} signals={screenSignals} reactions={reactions} onStart={onStartScreenShare} onStop={onStopScreenShare} getIceServers={getScreenShareIceServers} sendSignal={sendScreenShareSignal} controlTarget={shareTarget} />
-          {room.screenShare ? null : activePanel === 'youtube' ? <YouTubePlayer playback={playback} onLoadVideo={onLoadVideo} onCommand={onPlaybackCommand} onEnded={onPlaybackEnded} onBufferingChange={onBufferingChange} /> : <div className="room-idle-stage"><div className="idle-play-mark"><Play size={23} fill="currentColor" /></div><span className="panel-kicker">YOUR PRIVATE SCREEN</span><h1>Make it a movie night.</h1><p>Open YouTube together or share a screen with your friend.</p></div>}
+          <ScreenSharePanel room={room} participantId={participantId} signals={screenSignals} reactions={reactions} messagePopups={messagePopupsEnabled ? messagePopups : []} onStart={onStartScreenShare} onStop={onStopScreenShare} getIceServers={getScreenShareIceServers} sendSignal={sendScreenShareSignal} controlTarget={shareTarget} />
+          {room.screenShare ? null : activePanel === 'youtube' ? <YouTubePlayer playback={playback} onLoadVideo={onLoadVideo} onCommand={onPlaybackCommand} onEnded={onPlaybackEnded} onBufferingChange={onBufferingChange} messagePopups={messagePopupsEnabled ? messagePopups : []} /> : <div className="room-idle-stage"><div className="idle-play-mark"><Play size={23} fill="currentColor" /></div><span className="panel-kicker">YOUR PRIVATE SCREEN</span><h1>Make it a movie night.</h1><p>Open YouTube together or share a screen with your friend.</p><MessagePopups messages={messagePopupsEnabled ? messagePopups : []} /></div>}
           {openError && <p className="room-error stage-error" role="alert">{openError}</p>}
         </div>
         <div className="room-toolbar" aria-label="Room controls">
@@ -118,6 +178,7 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
           <span className="toolbar-portal-slot" ref={setShareTargetRef} />
           <span className="toolbar-portal-slot call-toolbar-slot" ref={setCallTargetRef} />
           <ReactionPicker compact onReact={(emoji) => { setReactionError(''); void onSendReaction(emoji).then((result) => { if (!result.ok) setReactionError(result.message) }) }} error={reactionError} />
+          <button className={`toolbar-action popup-toggle${messagePopupsEnabled ? ' is-active' : ''}`} type="button" onClick={toggleMessagePopups} aria-label={messagePopupsEnabled ? 'Turn message popups off' : 'Turn message popups on'} aria-pressed={messagePopupsEnabled} title={messagePopupsEnabled ? 'Message popups on' : 'Message popups off'}>{messagePopupsEnabled ? <Bell size={16} /> : <BellOff size={16} />}<span>Popups {messagePopupsEnabled ? 'on' : 'off'}</span></button>
           <button className={`toolbar-action theatre-action${theatre ? ' is-active' : ''}`} type="button" onClick={() => void toggleTheatre()} title={theatre ? 'Exit theatre mode (Esc)' : 'Theatre mode'} aria-label={theatre ? 'Exit theatre mode' : 'Theatre mode'} aria-pressed={theatre}><Expand size={16} /><span>{theatre ? 'Exit theatre' : 'Theatre'}</span></button>
         </div>
       </section>
