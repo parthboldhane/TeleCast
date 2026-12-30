@@ -14,6 +14,15 @@ export type RoomSnapshot = {
   playback: PlaybackState
   activePanel: 'room' | 'youtube'
   screenShare: ScreenShareState | null
+  messages: ChatMessage[]
+}
+
+export type ChatMessage = {
+  id: string
+  senderId: string
+  senderNickname: string
+  text: string
+  createdAt: number
 }
 
 export type ScreenShareState = {
@@ -56,6 +65,8 @@ export type RoomErrorCode =
   | 'invalid-video-url'
   | 'invalid-playback-command'
   | 'invalid-screen-share-signal'
+  | 'invalid-chat-message'
+  | 'chat-rate-limited'
   | 'screen-share-active'
   | 'screen-share-inactive'
   | 'not-room-member'

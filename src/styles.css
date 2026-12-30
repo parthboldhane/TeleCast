@@ -123,6 +123,34 @@ h1, h2, p { margin-top: 0; }
 .room-capacity { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 20px; color: #9aa4bd; font-size: 10px; }
 .room-capacity svg { color: #8da2ef; }
 .room-grid { display: grid; grid-template-columns: 1.03fr .97fr; gap: 17px; align-items: stretch; }
+.chat-panel { margin: 20px 0; border: 1px solid rgba(164, 179, 226, .12); border-radius: 13px; background: linear-gradient(142deg, rgba(23, 30, 48, .85), rgba(13, 18, 30, .9)); overflow: hidden; }
+.chat-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 17px 20px; }
+.chat-heading-copy { display: flex; align-items: center; gap: 11px; color: #91a7fa; }
+.chat-heading-copy > div { display: grid; gap: 3px; }
+.chat-heading-copy h2 { margin: 0; color: #e7eafa; font: 600 16px Manrope, sans-serif; }
+.chat-collapse-button { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 10px; border: 1px solid rgba(165, 180, 230, .14); border-radius: 8px; background: rgba(126, 146, 220, .06); color: #aeb8d0; font-size: 10px; cursor: pointer; }
+.chat-collapse-button:hover { border-color: rgba(139, 160, 240, .35); color: #e1e7fa; }
+.chat-unread-count { min-width: 19px; height: 19px; display: inline-grid; place-items: center; padding: 0 5px; border-radius: 12px; background: #7188e8; color: white; font-size: 9px; font-weight: 700; }
+.chat-content { border-top: 1px solid rgba(167, 180, 220, .08); }
+.chat-messages { display: flex; flex-direction: column; gap: 10px; max-height: 340px; overflow-y: auto; list-style: none; margin: 0; padding: 17px 20px; }
+.chat-empty { padding: 28px 10px; color: #77829a; text-align: center; font-size: 11px; }
+.chat-message { align-self: flex-start; width: min(78%, 680px); padding: 10px 12px; border: 1px solid rgba(165, 180, 230, .1); border-radius: 10px 10px 10px 3px; background: rgba(5, 9, 17, .44); }
+.chat-message.mine { align-self: flex-end; border-color: rgba(126, 151, 242, .2); border-radius: 10px 10px 3px 10px; background: rgba(88, 109, 185, .12); }
+.chat-message-meta { display: flex; align-items: center; gap: 9px; margin-bottom: 5px; }
+.chat-message-meta strong { color: #b9c7fa; font-size: 10px; }
+.chat-message-meta time { color: #707b92; font-size: 9px; }
+.chat-message p { margin: 0; color: #dce1f0; font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-compose { display: flex; align-items: end; gap: 9px; padding: 0 20px; }
+.chat-compose textarea { flex: 1; min-width: 0; resize: vertical; min-height: 48px; max-height: 130px; padding: 11px 12px; border: 1px solid rgba(165, 180, 230, .14); border-radius: 8px; outline: none; background: rgba(5, 9, 17, .62); color: #e8ebf7; font: inherit; font-size: 12px; line-height: 1.5; }
+.chat-compose textarea:focus-visible { border-color: rgba(126, 158, 247, .62); box-shadow: 0 0 0 3px rgba(103, 139, 242, .12); }
+.chat-compose textarea::placeholder { color: #68738b; }
+.chat-send-button { width: 41px; height: 41px; flex: 0 0 auto; display: grid; place-items: center; border: 1px solid rgba(132, 160, 241, .3); border-radius: 8px; background: rgba(103, 139, 242, .16); color: #b9caff; cursor: pointer; }
+.chat-send-button:hover { background: rgba(103, 139, 242, .25); }
+.chat-send-button:disabled { opacity: .4; cursor: not-allowed; }
+.chat-compose-footer { display: flex; justify-content: space-between; padding: 6px 20px 13px; color: #66718a; font-size: 9px; }
+.chat-error { margin: 0 20px 14px; color: #e399a2; font-size: 11px; }
+.chat-panel.is-collapsed .chat-panel-heading { padding: 12px 20px; }
+.chat-panel :focus-visible { outline: 2px solid #91aaff; outline-offset: 3px; }
 .room-panel { min-width: 0; border: 1px solid rgba(164, 179, 226, .12); border-radius: 13px; padding: 23px; background: linear-gradient(142deg, rgba(23, 30, 48, .85), rgba(13, 18, 30, .9)); }
 .watch-launch-card { margin: 20px 0; min-height: 190px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 27px; border: 1px solid rgba(164, 179, 226, .12); border-radius: 13px; background: radial-gradient(ellipse at 85% 10%, rgba(67, 103, 201, .16), transparent 42%), linear-gradient(142deg, rgba(23, 30, 48, .85), rgba(13, 18, 30, .9)); }
 .watch-launch-card h2 { margin: 10px 0 5px; font: 600 20px Manrope, sans-serif; letter-spacing: -.5px; }

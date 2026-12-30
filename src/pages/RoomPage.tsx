@@ -3,7 +3,8 @@ import { Check, Copy, DoorOpen, Link2, Play, Share2, UsersRound } from 'lucide-r
 import { Brand } from '../components/Brand'
 import { YouTubePlayer } from '../components/YouTubePlayer'
 import { ScreenSharePanel } from '../components/ScreenSharePanel'
-import type { PlaybackState, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
+import { ChatPanel } from '../components/ChatPanel'
+import type { ChatMessage, PlaybackState, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
 import type { RoomNotice, RoomSnapshot } from '../types/rooms'
 import { createRoomInvitationUrl } from '../utils/roomLinks'
 
@@ -15,10 +16,12 @@ type RoomPageProps = {
   busy: boolean
   connectionState: 'offline' | 'connected' | 'reconnecting'
   playback: PlaybackState
+  messages: ChatMessage[]
   activePanel: 'room' | 'youtube'
   onOpenYouTube: () => Promise<{ ok: true } | { ok: false; message: string }>
   onLoadVideo: (url: string) => Promise<{ ok: true } | { ok: false; message: string }>
   onPlaybackCommand: (action: 'play' | 'pause' | 'seek', position?: number) => Promise<{ ok: true } | { ok: false; message: string }>
+  onSendChatMessage: (text: string) => Promise<{ ok: true } | { ok: false; message: string }>
   screenSignals: ScreenShareSignalMessage[]
   onStartScreenShare: () => Promise<{ ok: true; sharing: ScreenShareState } | { ok: false; message: string }>
   onStopScreenShare: () => Promise<{ ok: true } | { ok: false; message: string }>
@@ -32,7 +35,7 @@ function getInvitationLink(code: string) {
   return createRoomInvitationUrl(window.location.origin, code)
 }
 
-export function RoomPage({ room, participantId, notices, error, busy, connectionState, playback, activePanel, onOpenYouTube, onLoadVideo, onPlaybackCommand, screenSignals, onStartScreenShare, onStopScreenShare, getScreenShareIceServers, sendScreenShareSignal, onLeave, onClose }: RoomPageProps) {
+export function RoomPage({ room, participantId, notices, error, busy, connectionState, playback, messages, activePanel, onOpenYouTube, onLoadVideo, onPlaybackCommand, onSendChatMessage, screenSignals, onStartScreenShare, onStopScreenShare, getScreenShareIceServers, sendScreenShareSignal, onLeave, onClose }: RoomPageProps) {
   const [copied, setCopied] = useState<'code' | 'link' | null>(null)
   const [openError, setOpenError] = useState('')
   const isHost = room.participants.some((participant) => participant.id === participantId && participant.isHost)
@@ -92,6 +95,8 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
           </div>
         </section>
         {activePanel === 'youtube' && <YouTubePlayer playback={playback} onLoadVideo={onLoadVideo} onCommand={onPlaybackCommand} />}
+
+        <ChatPanel messages={messages} participantId={participantId} onSend={onSendChatMessage} />
 
         <div className="room-grid">
           <section className="room-panel invite-panel" aria-labelledby="invite-title">

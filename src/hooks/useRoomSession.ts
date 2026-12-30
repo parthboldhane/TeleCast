@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
-import type { PlaybackState, RoomNotice, RoomResult, RoomSnapshot, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
+import type { ChatMessage, PlaybackState, RoomNotice, RoomResult, RoomSnapshot, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
 import { clearRoomCodeFromUrl } from '../utils/roomLinks'
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL?.trim() || (import.meta.env.DEV ? 'http://localhost:3001' : '')
@@ -18,6 +18,12 @@ type PlaybackAction = 'play' | 'pause' | 'seek'
 type PlaybackActionResult = { ok: true } | { ok: false; message: string }
 type ScreenShareActionResult = { ok: true; sharing: ScreenShareState } | { ok: false; message: string }
 type IceServerConfig = { urls: string[]; username?: string; credential?: string }
+
+function mergeMessages(...lists: ChatMessage[][]): ChatMessage[] {
+  const unique = new Map<string, ChatMessage>()
+  for (const list of lists) for (const message of list) unique.set(message.id, message)
+  return [...unique.values()].sort((left, right) => left.createdAt - right.createdAt).slice(-100)
+}
 
 function isRoomResult<T>(value: unknown): value is RoomResult<T> {
   if (typeof value !== 'object' || value === null || !('ok' in value)) return false
@@ -50,8 +56,12 @@ export function useRoomSession(nickname: string | null, participantId: string) {
 
   const updateRoom = useCallback((nextRoom: RoomSnapshot | null) => {
     const currentRoom = roomRef.current
-    const mergedRoom = nextRoom && currentRoom?.id === nextRoom.id && currentRoom.playback.version > nextRoom.playback.version
-      ? { ...nextRoom, playback: currentRoom.playback }
+    const mergedRoom = nextRoom && currentRoom?.id === nextRoom.id
+      ? {
+          ...nextRoom,
+          playback: currentRoom.playback.version > nextRoom.playback.version ? currentRoom.playback : nextRoom.playback,
+          messages: mergeMessages(currentRoom.messages, nextRoom.messages),
+        }
       : nextRoom
     roomRef.current = mergedRoom
     setRoom(mergedRoom)
@@ -128,6 +138,11 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     socket.on('screen-share:signal', (message: ScreenShareSignalMessage) => {
       if (message.roomId !== roomRef.current?.id) return
       setScreenSignals((current) => [...current.slice(-199), message])
+    })
+    socket.on('chat:message', (message: ChatMessage) => {
+      const currentRoom = roomRef.current
+      if (!currentRoom || !currentRoom.participants.some((participant) => participant.id === message.senderId)) return
+      updateRoom({ ...currentRoom, messages: mergeMessages(currentRoom.messages, [message]) })
     })
     socket.on('room:notice', (notice: RoomNotice) => {
       setNotices((current) => [...current.slice(-49), notice])
@@ -319,6 +334,19 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     }
   }, [emitRequest, getSocket, updatePlayback])
 
+  const sendChatMessage = useCallback(async (text: string): Promise<PlaybackActionResult> => {
+    const currentRoom = roomRef.current
+    if (!currentRoom || !identityRef.current) return { ok: false, message: 'Join a room before sending a message.' }
+    try {
+      const result = await emitRequest<{ message: ChatMessage }>(getSocket(), 'chat:send', { roomId: currentRoom.id, text })
+      if (!result.ok) return { ok: false, message: result.error.message }
+      updateRoom({ ...currentRoom, messages: mergeMessages(currentRoom.messages, [result.data.message]) })
+      return { ok: true }
+    } catch (requestError) {
+      return { ok: false, message: requestError instanceof Error ? requestError.message : 'Could not send the message.' }
+    }
+  }, [emitRequest, getSocket, updateRoom])
+
   const startScreenShare = useCallback(async (): Promise<ScreenShareActionResult> => {
     const currentRoom = roomRef.current
     const identity = identityRef.current
@@ -389,5 +417,5 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     socketRef.current?.disconnect()
   }, [])
 
-  return { room, notices, error, busy, connectionState, screenSignals, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, openYouTube, startScreenShare, stopScreenShare, getScreenShareIceServers, sendScreenShareSignal, clearError: () => setError('') }
+  return { room, notices, error, busy, connectionState, screenSignals, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, sendChatMessage, openYouTube, startScreenShare, stopScreenShare, getScreenShareIceServers, sendScreenShareSignal, clearError: () => setError('') }
 }

@@ -34,7 +34,10 @@ export type RoomSnapshot = {
   playback: PlaybackState
   activePanel: 'room' | 'youtube'
   screenShare: ScreenShareState | null
+  messages: ChatMessage[]
 }
+
+export type ChatMessage = { id: string; senderId: string; senderNickname: string; text: string; createdAt: number }
 
 export type ScreenShareState = {
   sharerId: string
@@ -69,6 +72,8 @@ export type RoomErrorCode =
   | 'invalid-video-url'
   | 'invalid-playback-command'
   | 'invalid-screen-share-signal'
+  | 'invalid-chat-message'
+  | 'chat-rate-limited'
   | 'screen-share-active'
   | 'screen-share-inactive'
   | 'not-room-member'
@@ -102,6 +107,7 @@ type ServerRoom = {
   playback: PlaybackState
   activePanel: 'room' | 'youtube'
   screenShare: ScreenShareState | null
+  messages: ChatMessage[]
   emptyTimer?: NodeJS.Timeout
 }
 
@@ -113,6 +119,8 @@ export type RoomServerOptions = {
   capacity?: number
   emptyRoomTtlMs?: number
   reconnectGraceMs?: number
+  chatRateLimitMax?: number
+  chatRateLimitWindowMs?: number
 }
 
 function positiveInteger(value: string | undefined, fallback: number): number {
@@ -191,6 +199,7 @@ function snapshot(room: ServerRoom): RoomSnapshot {
     playback: playbackSnapshot(room.playback),
     activePanel: room.activePanel,
     screenShare: room.screenShare,
+    messages: room.messages.map((message) => ({ ...message })),
     participants: [...room.participants.values()].map((participant) => ({
       id: participant.id,
       nickname: participant.nickname,
@@ -216,6 +225,8 @@ export function createRoomServer(options: RoomServerOptions = {}) {
   const capacity = options.capacity ?? positiveInteger(process.env.ROOM_CAPACITY, DEFAULT_ROOM_CAPACITY)
   const emptyRoomTtlMs = options.emptyRoomTtlMs ?? positiveInteger(process.env.ROOM_EMPTY_TTL_MS, DEFAULT_EMPTY_ROOM_TTL_MS)
   const reconnectGraceMs = options.reconnectGraceMs ?? positiveInteger(process.env.ROOM_RECONNECT_GRACE_MS, DEFAULT_RECONNECT_GRACE_MS)
+  const chatRateLimitMax = options.chatRateLimitMax ?? 5
+  const chatRateLimitWindowMs = options.chatRateLimitWindowMs ?? 5_000
   const app = express()
   app.disable('x-powered-by')
   app.use(express.json({ limit: '8kb' }))
@@ -235,6 +246,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
   const roomsByCode = new Map<string, ServerRoom>()
   const roomHistory = new Map<string, { status: RoomHistoryStatus; expiresAt: number }>()
   const joinAttempts = new Map<string, { startedAt: number; count: number }>()
+  const chatAttempts = new Map<string, number[]>()
 
   function cleanHistory(now = Date.now()) {
     for (const [key, entry] of roomHistory) if (entry.expiresAt <= now) roomHistory.delete(key)
@@ -275,6 +287,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
     addHistory(room, status)
     roomsById.delete(room.id)
     roomsByCode.delete(room.code)
+    for (const key of chatAttempts.keys()) if (key.startsWith(`${room.id}:`)) chatAttempts.delete(key)
   }
 
   function expireRoom(room: ServerRoom) {
@@ -364,6 +377,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
         playback: { videoId: null, playing: false, position: 0, updatedAt: Date.now(), serverNow: Date.now(), version: 0 },
         activePanel: 'room',
         screenShare: null,
+        messages: [],
       }
       const participant: ServerParticipant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true }
       room.participants.set(participant.id, participant)
@@ -450,6 +464,36 @@ export function createRoomServer(options: RoomServerOptions = {}) {
       io.to(room.id).emit('room:closed', { code: room.code, reason: 'closed' as const })
       removeRoom(room, 'closed')
       ack?.(success({ closed: true }))
+    })
+
+    socket.on('chat:send', (input: unknown, ack?: Ack<{ message: ChatMessage }>) => {
+      if (!isRecord(input) || typeof input.roomId !== 'string' || !UUID_PATTERN.test(input.roomId) || typeof input.text !== 'string') {
+        return ack?.(failure('invalid-chat-message', 'Enter a message with up to 500 characters.'))
+      }
+      const room = roomsById.get(input.roomId)
+      const participantId = typeof socket.data.participantId === 'string' ? socket.data.participantId : ''
+      const participant = room?.participants.get(participantId)
+      if (!room || socket.data.roomId !== room.id || !participant?.connected || participant.socketId !== socket.id) {
+        return ack?.(failure('not-room-member', 'Join this room before sending a message.'))
+      }
+      const text = input.text.trim()
+      if (!text || Array.from(text).length > 500) {
+        return ack?.(failure('invalid-chat-message', 'Messages must contain 1 to 500 characters.'))
+      }
+      const rateKey = `${room.id}:${participant.id}`
+      const now = Date.now()
+      const recent = (chatAttempts.get(rateKey) ?? []).filter((createdAt) => now - createdAt < chatRateLimitWindowMs)
+      if (recent.length >= chatRateLimitMax) {
+        chatAttempts.set(rateKey, recent)
+        return ack?.(failure('chat-rate-limited', 'You are sending messages too quickly. Please wait a moment.'))
+      }
+      recent.push(now)
+      chatAttempts.set(rateKey, recent)
+      const message: ChatMessage = { id: randomUUID(), senderId: participant.id, senderNickname: participant.nickname, text, createdAt: now }
+      room.messages.push(message)
+      if (room.messages.length > 100) room.messages.splice(0, room.messages.length - 100)
+      io.to(room.id).emit('chat:message', message)
+      ack?.(success({ message }))
     })
 
     socket.on('playback:load-video', (input: unknown, ack?: Ack<{ playback: PlaybackState }>) => {
