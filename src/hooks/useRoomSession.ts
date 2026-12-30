@@ -44,6 +44,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
   const [room, setRoom] = useState<RoomSnapshot | null>(null)
   const [notices, setNotices] = useState<RoomNotice[]>([])
   const [error, setError] = useState('')
+  const [unavailable, setUnavailable] = useState<{ code: string; message: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [connectionState, setConnectionState] = useState<ConnectionState>('offline')
   const [myPingMs, setMyPingMs] = useState<number | null>(null)
@@ -139,6 +140,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
         hostTokenRef.current = null
         updateRoom(null)
         setError(result.error.message)
+        if (['room-invalid', 'room-expired', 'room-closed', 'invalid-room-code'].includes(result.error.code)) setUnavailable({ code: result.error.code, message: result.error.message })
         forgetRoomCodeInUrl()
         return
       }
@@ -205,7 +207,9 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       hostTokenRef.current = null
       try { window.sessionStorage.removeItem(hostTokenKey(message.code)) } catch { /* storage is optional */ }
       updateRoom(null)
-      setError(message.reason === 'closed' ? 'The host closed this room.' : 'This room expired after it was empty.')
+      const messageText = message.reason === 'closed' ? 'The host closed this room.' : 'This room expired after it was empty.'
+      setError(messageText)
+      setUnavailable({ code: message.reason === 'closed' ? 'room-closed' : 'room-expired', message: messageText })
       forgetRoomCodeInUrl()
     })
     socket.on('room:session-replaced', (message: { code: string }) => {
@@ -250,6 +254,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     }
     setBusy(true)
     setError('')
+    setUnavailable(null)
     try {
       const result = await emitRequest<CreateRoomData>(getSocket(), 'room:create', identity)
       if (!result.ok) {
@@ -282,10 +287,12 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     }
     setBusy(true)
     setError('')
+    setUnavailable(null)
     try {
       const result = await emitRequest<JoinRoomData>(getSocket(), 'room:join', { ...identity, roomCode })
       if (!result.ok) {
         setError(result.error.message)
+        if (['room-invalid', 'room-expired', 'room-closed', 'invalid-room-code'].includes(result.error.code)) setUnavailable({ code: result.error.code, message: result.error.message })
         return false
       }
       activeCodeRef.current = result.data.room.code
@@ -323,6 +330,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     setCallSignals([])
     clearReactions()
     setError('')
+    setUnavailable(null)
     forgetRoomCodeInUrl()
   }, [clearReactions, emitRequest, updateRoom])
 
@@ -498,6 +506,17 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     } catch (requestError) { return { ok: false, message: requestError instanceof Error ? requestError.message : 'Could not remove this participant.' } }
   }, [emitRequest, getSocket])
 
+  const retryConnection = useCallback(() => {
+    const socket = socketRef.current
+    if (!socket) return
+    setError('')
+    if (socket.connected) {
+      if (activeCodeRef.current) void rejoinActiveRoom(socket)
+      return
+    }
+    socket.connect()
+  }, [rejoinActiveRoom])
+
   const sendReaction = useCallback(async (emoji: ReactionEmoji): Promise<PlaybackActionResult> => {
     const currentRoom = roomRef.current
     if (!currentRoom || !identityRef.current) return { ok: false, message: 'Join a room before reacting.' }
@@ -635,5 +654,5 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     }
   }, [])
 
-  return { room, notices, error, busy, connectionState, myPingMs, typingNickname, screenSignals, callSignals, reactions, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, sendPlaybackEnded, sendPlaybackBuffering, sendChatMessage, sendChatTyping, addQueueItem, removeQueueItem, removeParticipant, sendReaction, openYouTube, startScreenShare, stopScreenShare, getScreenShareIceServers, sendScreenShareSignal, getCallIceServers, updateCallMediaState, sendCallSignal, clearError: () => setError('') }
+  return { room, notices, error, unavailable, busy, connectionState, myPingMs, typingNickname, screenSignals, callSignals, reactions, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, sendPlaybackEnded, sendPlaybackBuffering, sendChatMessage, sendChatTyping, addQueueItem, removeQueueItem, removeParticipant, sendReaction, openYouTube, startScreenShare, stopScreenShare, getScreenShareIceServers, sendScreenShareSignal, getCallIceServers, updateCallMediaState, sendCallSignal, retryConnection, clearUnavailable: () => { setUnavailable(null); setError('') }, clearError: () => setError('') }
 }

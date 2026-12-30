@@ -6,6 +6,7 @@ import { ScreenSharePanel } from '../components/ScreenSharePanel'
 import { ReactionPicker } from '../components/ReactionLayer'
 import { RoomSidePanel } from '../components/RoomSidePanel'
 import { MessagePopups } from '../components/MessagePopups'
+import { Skeleton } from '../components/Skeleton'
 import type { CallSignalMessage, ChatMessage, ParticipantMediaState, PlaybackState, ReactionEmoji, ReactionEvent, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
 import type { RoomNotice, RoomSnapshot } from '../types/rooms'
 import { createRoomInvitationUrl } from '../utils/roomLinks'
@@ -17,6 +18,7 @@ type RoomPageProps = {
   error: string
   busy: boolean
   connectionState: 'offline' | 'connected' | 'reconnecting'
+  onRetryConnection: () => void
   playback: PlaybackState
   messages: ChatMessage[]
   reactions: ReactionEvent[]
@@ -54,7 +56,7 @@ function readPopupPreference() {
   catch { return true }
 }
 
-export function RoomPage({ room, participantId, notices, error, busy, connectionState, playback, messages, reactions, activePanel, onOpenYouTube, onLoadVideo, onPlaybackCommand, onPlaybackEnded, onBufferingChange, onSendChatMessage, onTypingChange, typingNickname, myPingMs, onAddQueue, onRemoveQueue, onRemoveParticipant, onSendReaction, screenSignals, callSignals, onGetCallIceServers, onSendCallSignal, onUpdateCallMediaState, onStartScreenShare, onStopScreenShare, getScreenShareIceServers, sendScreenShareSignal, onLeave, onClose }: RoomPageProps) {
+export function RoomPage({ room, participantId, notices, error, busy, connectionState, onRetryConnection, playback, messages, reactions, activePanel, onOpenYouTube, onLoadVideo, onPlaybackCommand, onPlaybackEnded, onBufferingChange, onSendChatMessage, onTypingChange, typingNickname, myPingMs, onAddQueue, onRemoveQueue, onRemoveParticipant, onSendReaction, screenSignals, callSignals, onGetCallIceServers, onSendCallSignal, onUpdateCallMediaState, onStartScreenShare, onStopScreenShare, getScreenShareIceServers, sendScreenShareSignal, onLeave, onClose }: RoomPageProps) {
   const roomElement = useRef<HTMLElement>(null)
   const [copied, setCopied] = useState<'code' | 'link' | null>(null)
   const [collapsed, setCollapsed] = useState(false)
@@ -159,7 +161,7 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
           <button className={`room-top-action participant-trigger${participantsOpen ? ' is-active' : ''}`} type="button" onClick={() => setParticipantsOpen((value) => !value)} aria-expanded={participantsOpen} aria-label={`${room.participants.length} participants`}><UsersRound size={15} /><span>{room.participants.length}/{room.capacity}</span></button>
           {participantsOpen && <div className="participants-popover"><strong>In this room</strong>{room.participants.map((person) => <div className="participants-popover-row" key={person.id}><span className={`presence-dot ${person.connected ? 'online' : 'waiting'}`} /><span>{person.nickname}{person.id === participantId ? ' (you)' : ''}</span>{person.isHost && <small>HOST</small>}{isHost && person.id !== participantId && <button type="button" className="participant-remove-button" onClick={() => { if (window.confirm(`Remove ${person.nickname} from this room? They won't be able to rejoin.`)) void onRemoveParticipant(person.id).then((result) => { if (!result.ok) setOpenError(result.message) }) }} aria-label={`Remove ${person.nickname}`} title="Remove participant"><X size={13} /></button>}</div>)}{notices.slice(-2).map((notice) => <p className="room-popover-notice" key={notice.id}>{notice.nickname} {notice.kind === 'joined' ? 'joined' : notice.kind === 'left' ? 'left' : 'reconnected'}</p>)}</div>}
         </div>
-        <div className={`connection-pill ${connectionState}`} aria-live="polite"><span className="connection-dot" />{connectionState === 'connected' ? 'Connected' : connectionState === 'reconnecting' ? 'Reconnecting' : 'Offline'}</div>
+        <div className={`connection-pill ${connectionState}`} aria-live="polite">{connectionState === 'reconnecting' ? <Skeleton className="connection-skeleton" /> : <span className="connection-dot" />}{connectionState === 'connected' ? 'Connected' : connectionState === 'reconnecting' ? 'Reconnecting' : 'Offline'}{connectionState === 'reconnecting' && <button type="button" className="connection-retry" onClick={onRetryConnection}>Retry</button>}</div>
         <span className={`friend-status ${friendStatusKind}`} aria-live="polite">{friendStatus}</span>
         <div className="ping-summary" title={`${friendStatus}; your ping ${myPingMs === null ? 'measuring' : `${myPingMs} ms`}; friend's ping ${friend?.pingMs === null || friend?.pingMs === undefined ? 'measuring' : `${friend.pingMs} ms`}`}><span className={`ping-value ${connectionState !== 'connected' || myPingMs === null ? 'is-measuring' : myPingMs < 100 ? 'is-good' : myPingMs <= 250 ? 'is-warn' : 'is-bad'}`}>{connectionState !== 'connected' ? 'You: offline' : `You: ${myPingMs === null ? 'measuring' : `${myPingMs} ms`}`}</span><span className={`ping-value ${!friend?.connected ? friend ? 'is-bad' : 'is-measuring' : friend.pingMs === null ? 'is-measuring' : friend.pingMs < 100 ? 'is-good' : friend.pingMs <= 250 ? 'is-warn' : 'is-bad'}`}>{friend ? !friend.connected ? 'Friend: disconnected' : `Friend: ${friend.pingMs === null ? 'measuring' : `${friend.pingMs} ms`}` : 'Friend: waiting'}</span></div>
         {isHost && <button className="room-top-action close-top-action" type="button" disabled={busy} onClick={onClose} title="Close room" aria-label="Close room"><X size={15} /><span>Close</span></button>}
@@ -184,6 +186,6 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
       </section>
       <RoomSidePanel room={room} participantId={participantId} messages={messages} reactions={reactions} callSignals={callSignals} onSendChat={onSendChatMessage} typingNickname={typingNickname} onTypingChange={onTypingChange} getIceServers={onGetCallIceServers} sendSignal={onSendCallSignal} updateMediaState={onUpdateCallMediaState} controlsTarget={callTarget} collapsed={collapsed} onToggleCollapse={() => setCollapsed((value) => !value)} onAddQueue={onAddQueue} onRemoveQueue={onRemoveQueue} isHost={isHost} />
     </div>
-    {error && <div className="room-shell-error" role="alert">{error}</div>}
+    {error && <div className="room-shell-error" role="alert"><span>{error}</span>{connectionState === 'reconnecting' && <button type="button" onClick={onRetryConnection}>Retry</button>}</div>}
   </main>
 }

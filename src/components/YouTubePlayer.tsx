@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { LoaderCircle, Maximize2, Minimize2, Pause, Play, Volume2, VolumeX } from 'lucide-react'
+import { Maximize2, Minimize2, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { loadYouTubeIframeApi } from '../utils/youtubeApi'
 import { estimateServerClockOffset, getPlaybackTargetPosition } from '../utils/playbackMath'
 import type { ChatMessage, PlaybackState } from '../types/rooms'
 import { MessagePopups } from './MessagePopups'
+import { Skeleton } from './Skeleton'
 
 type PlaybackAction = 'play' | 'pause' | 'seek'
 type ActionResult = { ok: true } | { ok: false; message: string }
@@ -62,6 +63,7 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand, onEnded, onBuf
   const [isSeeking, setIsSeeking] = useState(false)
   const [volume, setVolume] = useState(70)
   const [muted, setMuted] = useState(false)
+  const [playerAttempt, setPlayerAttempt] = useState(0)
   const [fullscreen, setFullscreen] = useState(false)
   const autoplayBlockedRef = useRef(false)
 
@@ -162,7 +164,7 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand, onEnded, onBuf
       playerRef.current?.destroy()
       playerRef.current = null
     }
-  }, [sendCommand])
+  }, [playerAttempt, sendCommand])
 
   const applySharedState = useCallback((state: PlaybackState) => {
     const player = playerRef.current
@@ -312,6 +314,21 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand, onEnded, onBuf
     setVideoUrl('')
   }
 
+  async function retryLoad() {
+    setVideoError('')
+    if (videoUrl.trim()) {
+      const result = await loadVideoRef.current(videoUrl.trim())
+      if (!result.ok) setVideoError(result.message)
+      else setVideoUrl('')
+      return
+    }
+    setPlayerError('')
+    setPlayerReady(false)
+    expectedStateRef.current = null
+    lastAppliedKeyRef.current = ''
+    setPlayerAttempt((attempt) => attempt + 1)
+  }
+
   function handleSeekChange(value: number) {
     seekingRef.current = true
     seekDirtyRef.current = true
@@ -389,11 +406,12 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand, onEnded, onBuf
         <input id="youtube-url" type="url" autoComplete="url" placeholder="Paste a YouTube video link" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} />
         <button className="secondary-button" type="submit" disabled={!videoUrl.trim()}>{playback.videoId ? 'Change video' : 'Load video'}</button>
       </form>
-      {playerError && <p className="youtube-error" role="alert">{playerError}</p>}
-      {videoError && <p className="youtube-error" role="alert">{videoError}</p>}
+      {playerError && <div className="youtube-error" role="alert"><span>{playerError}</span><button type="button" onClick={() => void retryLoad()}>Retry</button></div>}
+      {videoError && <div className="youtube-error" role="alert"><span>{videoError}</span><button type="button" onClick={() => void retryLoad()}>Retry</button></div>}
 
       <div className="youtube-screen" ref={screenRef}>
         <div className="youtube-player-wrap">
+          {!playerReady && !playerError && <div className="youtube-player-skeleton" aria-label="Loading YouTube player"><Skeleton className="youtube-skeleton-bar" /><Skeleton className="youtube-skeleton-bar short" /><span>Preparing player…</span></div>}
           <div className="youtube-player-mount" ref={mountRef} />
         </div>
 
@@ -432,7 +450,7 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand, onEnded, onBuf
         </div>
         <MessagePopups messages={messagePopups} />
       </div>
-      {!playerReady && !playerError && <p className="youtube-player-loading"><LoaderCircle size={16} className="spin" /> Loading YouTube player…</p>}
+      {!playerReady && !playerError && <p className="youtube-player-loading">Loading the YouTube player…</p>}
       {playerReady && !playback.videoId && <p className="youtube-player-empty"><Volume2 size={16} /> Paste a YouTube link to start your shared watch.</p>}
       {autoplayBlocked && playback.playing && <div className="autoplay-help"><p>Your browser blocked automatic playback.</p><button className="primary-button" type="button" onClick={clickToSync}>Click to sync <Play size={14} /></button></div>}
       <p className="volume-note">Playback is shared. Volume and mute stay on your device.</p>

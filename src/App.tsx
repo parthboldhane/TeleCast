@@ -5,24 +5,41 @@ import { useRoomSession } from './hooks/useRoomSession'
 import { HomePage } from './pages/HomePage'
 import { RoomPage } from './pages/RoomPage'
 import { WelcomePage } from './pages/WelcomePage'
+import { NotFoundPage } from './pages/NotFoundPage'
+import { RoomUnavailablePage } from './pages/RoomUnavailablePage'
+import { RoomLoadingPage } from './pages/RoomLoadingPage'
 import { readRoomCodeFromUrl } from './utils/roomLinks'
 
 export default function App() {
   const { nickname, saveNickname } = useNickname()
   const participantId = useParticipantId()
   const [editing, setEditing] = useState(false)
-  const inviteCode = useState(() => readRoomCodeFromUrl(new URL(window.location.href)))[0]
+  const route = useState(() => {
+    const url = new URL(window.location.href)
+    const roomPath = url.pathname.match(/^\/room\/([^/]+)\/?$/i)?.[1]
+    const validCode = readRoomCodeFromUrl(url)
+    const hasQueryInvite = url.searchParams.has('room')
+    return {
+      known: url.pathname === '/' || roomPath !== undefined,
+      hasInvite: roomPath !== undefined || hasQueryInvite,
+      inviteCode: validCode || roomPath || url.searchParams.get('room') || '',
+    }
+  })[0]
+  const inviteCode = route.inviteCode
   const [inviteAttempt, setInviteAttempt] = useState(0)
+  const [invitePending, setInvitePending] = useState(() => Boolean(route.hasInvite && nickname))
   const handledInvite = useRef(false)
   const roomSession = useRoomSession(nickname, participantId)
 
   useEffect(() => {
-    if (!nickname || !inviteCode || handledInvite.current) return
+    if (!nickname || !route.hasInvite || handledInvite.current) return
     handledInvite.current = true
+    setInvitePending(true)
     void roomSession.joinRoom(inviteCode).then((joined) => {
       if (!joined) handledInvite.current = false
+      setInvitePending(false)
     })
-  }, [inviteAttempt, inviteCode, nickname, roomSession.joinRoom])
+  }, [inviteAttempt, inviteCode, nickname, route.hasInvite, roomSession.joinRoom])
 
   useEffect(() => {
     if (!roomSession.room) return
@@ -31,6 +48,8 @@ export default function App() {
     url.searchParams.delete('room')
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
   }, [roomSession.room?.code])
+
+  if (!route.known) return <NotFoundPage />
 
   if (!nickname || editing) {
     return (
@@ -54,6 +73,7 @@ export default function App() {
         error={roomSession.error}
         busy={roomSession.busy}
         connectionState={roomSession.connectionState}
+        onRetryConnection={roomSession.retryConnection}
         playback={roomSession.room.playback}
         messages={roomSession.room.messages}
         reactions={roomSession.reactions}
@@ -86,18 +106,27 @@ export default function App() {
     )
   }
 
+  if (roomSession.unavailable) {
+    return <RoomUnavailablePage message={roomSession.unavailable.message} onCreateRoom={() => void roomSession.createRoom()} />
+  }
+
+  if (invitePending) {
+    return <RoomLoadingPage label="Joining room" error={roomSession.error} onRetry={roomSession.retryConnection} />
+  }
+
   return (
     <HomePage
       nickname={nickname}
       busy={roomSession.busy}
       error={roomSession.error}
-      inviteCode={inviteCode}
+      inviteCode={route.hasInvite ? inviteCode || ' ' : ''}
       onEditNickname={() => setEditing(true)}
       onCreateRoom={() => void roomSession.createRoom()}
       onJoinRoom={roomSession.joinRoom}
       onRetryInvite={() => {
-        if (!inviteCode) return
+        if (!route.hasInvite) return
         handledInvite.current = false
+        setInvitePending(true)
         setInviteAttempt((attempt) => attempt + 1)
       }}
       onClearError={roomSession.clearError}

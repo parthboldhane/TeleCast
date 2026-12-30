@@ -17,7 +17,10 @@ export function loadYouTubeIframeApi(): Promise<typeof YT> {
     const handleReady = () => {
       previousReady?.()
       if (window.YT?.Player) resolve(window.YT)
-      else reject(new Error('YouTube player API did not become available.'))
+      else {
+        apiPromise = null
+        reject(new Error('YouTube player API did not become available.'))
+      }
     }
     window.onYouTubeIframeAPIReady = handleReady
     document.head.appendChild(script)

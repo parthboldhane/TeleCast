@@ -587,3 +587,63 @@ h1, h2, p { margin-top: 0; }
 .youtube-screen > .message-popup-stack { flex: 0 0 auto; margin-top: 6px; }
 .room-idle-stage > .message-popup-stack { width: min(440px,100%); margin-top: 20px; }
 @keyframes message-popup-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+.skeleton-block { display: block; width: 100%; height: 12px; border-radius: 6px; background: linear-gradient(100deg,rgba(118,132,171,.11) 22%,rgba(149,165,210,.2) 42%,rgba(118,132,171,.11) 62%); background-size: 220% 100%; animation: skeleton-shimmer 1.45s ease-in-out infinite; }
+@keyframes skeleton-shimmer { to { background-position-x: -220%; } }
+.room-loading-page .loading-label { display: inline-flex; align-items: center; gap: 8px; color: #acb8d4; font-size: 10px; }
+.loading-dot { width: 8px; height: 8px; border-radius: 50%; }
+.room-loading-page .room-workspace { flex: 1; }
+.skeleton-media-stage { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+.skeleton-media-copy { flex: 0 0 auto; display: flex; flex-direction: column; gap: 9px; }
+.skeleton-kicker { width: 105px; height: 7px; }
+.skeleton-title { width: min(260px,55%); height: 19px; }
+.skeleton-line { width: min(360px,70%); height: 9px; }
+.skeleton-player { min-height: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 9px; padding: 20px; border: 1px solid rgba(165,180,230,.08); border-radius: 9px; background: rgba(2,5,11,.48); }
+.skeleton-player-line { width: 100%; height: 7px; opacity: .55; }
+.skeleton-player-line.short { width: 63%; }
+.skeleton-toolbar { justify-content: flex-start; }
+.skeleton-control { width: 68px; height: 30px; border-radius: 7px; }
+.skeleton-control.wide { width: 114px; }
+.skeleton-side-panel { padding: 10px; }
+.skeleton-call-row { min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 7px; padding: 1px 1px 10px; }
+.skeleton-call-tile { height: 67px; border-radius: 7px; }
+.skeleton-tab-row { min-height: 38px; display: flex; gap: 9px; border-top: 1px solid rgba(165,180,230,.08); padding: 10px 6px 6px; }
+.skeleton-tab { height: 12px; flex: 1; }
+.skeleton-message-list { min-height: 0; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 9px; padding: 12px 4px; }
+.skeleton-message { width: 76%; height: 38px; border-radius: 9px; }
+.skeleton-message.right { align-self: flex-end; width: 68%; }
+.skeleton-compose { height: 43px; flex: 0 0 auto; margin: 4px; }
+.loading-error { position: absolute; z-index: 10; left: 50%; bottom: 13px; transform: translateX(-50%); width: min(650px,calc(100% - 28px)); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px; border: 1px solid rgba(241,154,163,.25); border-radius: 8px; background: rgba(36,17,25,.96); color: #f1a5ad; font-size: 11px; }
+.loading-error button { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border: 1px solid rgba(241,154,163,.28); border-radius: 6px; background: rgba(255,255,255,.04); color: #ffd8df; font-size: 10px; cursor: pointer; }
+.connection-skeleton { width: 8px; height: 8px; border-radius: 50%; }
+.connection-retry { margin-left: 3px; padding: 2px 5px; border: 1px solid rgba(165,180,230,.14); border-radius: 5px; background: transparent; color: #c3cce0; font-size: 8px; cursor: pointer; }
+.room-shell-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.room-shell-error button { flex: 0 0 auto; padding: 5px 9px; border: 1px solid rgba(241,154,163,.27); border-radius: 6px; background: rgba(255,255,255,.04); color: #ffd8df; font-size: 10px; cursor: pointer; }
+.youtube-player-wrap { isolation: isolate; }
+.youtube-player-skeleton { position: absolute; z-index: 0; inset: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 9px; padding: 20px; background: radial-gradient(ellipse at 50% 45%,rgba(58,75,128,.22),rgba(3,5,10,.96) 70%); pointer-events: none; }
+.youtube-skeleton-bar { width: min(220px,55%); height: 9px; }
+.youtube-skeleton-bar.short { width: min(130px,36%); height: 7px; }
+.youtube-player-skeleton > span:last-child { margin-top: 3px; color: #8c97b0; font-size: 10px; }
+.youtube-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.youtube-error button { flex: 0 0 auto; padding: 4px 8px; border: 1px solid rgba(241,154,163,.24); border-radius: 6px; background: rgba(120,45,58,.16); color: #f4b4bb; font-size: 9px; cursor: pointer; }
+.join-loading-skeleton { display: flex; gap: 7px; margin: 10px 0 15px; }
+.join-loading-skeleton .skeleton-block { height: 5px; flex: 1; }
+.status-page { display: flex; min-height: 100vh; flex-direction: column; }
+.status-page .home-header { flex: 0 0 auto; }
+.status-card { width: min(450px,calc(100% - 40px)); align-self: center; margin: auto; padding: 34px; border: 1px solid rgba(165,180,230,.14); border-radius: 17px; background: linear-gradient(145deg,rgba(21,27,44,.93),rgba(13,17,29,.96)); box-shadow: 0 28px 80px rgba(0,0,0,.25); text-align: center; }
+.status-icon { width: 50px; height: 50px; display: grid; place-items: center; margin: 0 auto 17px; border: 1px solid rgba(135,165,255,.24); border-radius: 14px; background: rgba(103,139,242,.1); color: #9bb2ff; }
+.status-card h1 { margin: 11px 0 8px; color: #edf0fa; font: 600 27px/1.2 Manrope,sans-serif; letter-spacing: -.8px; }
+.status-card > p { margin: 0 0 24px; color: #929bb0; font-size: 12px; line-height: 1.6; }
+.status-card .primary-button { display: flex; text-decoration: none; }
+.status-home-button { width: 100%; }
+.status-home-link { display: inline-block; margin-top: 16px; color: #9ba9d4; font-size: 11px; text-decoration: none; }
+.status-home-link:hover { color: #d9e1ff; text-decoration: underline; }
+.status-page .home-footer { position: relative; left: auto; bottom: auto; transform: none; flex: 0 0 57px; }
+@media (max-width: 1099px) {
+  .room-loading-page .skeleton-side-panel { order: 3; min-height: 325px; }
+  .room-loading-page .skeleton-media-stage { min-height: 48vw; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-block { animation: none; background: rgba(132,148,187,.16); }
+  .message-popup { animation: none; }
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, X } from 'lucide-react'
+import { Skeleton } from './Skeleton'
 
 type JoinRoomDialogProps = {
   open: boolean
@@ -56,6 +57,7 @@ export function JoinRoomDialog({ open, busy, error, onClose, onJoin }: JoinRoomD
             required
           />
           {error ? <p className="form-error" id="join-room-error" role="alert">{error}</p> : <p className="input-hint" id="room-code-hint">Room codes use letters and numbers, excluding lookalikes.</p>}
+          {busy && <div className="join-loading-skeleton" aria-label="Joining room"><Skeleton /><Skeleton /><Skeleton /></div>}
           <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Joining…' : 'Join room'}<ArrowRight size={17} /></button>
         </form>
       </section>
