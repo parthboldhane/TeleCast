@@ -49,6 +49,9 @@ export default function App() {
         error={roomSession.error}
         busy={roomSession.busy}
         connectionState={roomSession.connectionState}
+        playback={roomSession.room.playback}
+        onLoadVideo={roomSession.loadVideo}
+        onPlaybackCommand={roomSession.sendPlaybackCommand}
         onLeave={() => void roomSession.leaveRoom()}
         onClose={() => void roomSession.closeRoom()}
       />

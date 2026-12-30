@@ -2,7 +2,7 @@
 
 Turning Distance into Togetherness.
 
-TeleCast is a watch-together app. This stage includes nickname entry, in-memory rooms, room codes and invitation links, participant presence, and reconnect handling.
+TeleCast is a watch-together app. The current foundation includes nickname entry, in-memory rooms, room codes and invitation links, participant presence, reconnect handling, and shared YouTube playback.
 
 ## Requirements
 
@@ -52,6 +52,10 @@ Room state is held in server memory and is cleared when the server restarts. Kee
 
 The frontend can use another server URL through `VITE_SERVER_URL`; its default is `http://localhost:3001`.
 
+## YouTube playback
+
+Either room participant can paste a YouTube watch, `youtu.be`, Shorts, or embed URL. The server validates the URL and video ID, then stores the shared play, pause, and seek state in memory. The YouTube IFrame Player API loads the video in each participant's browser. Volume and mute are local to each browser. Some videos disable embedding, and browsers may block automatic playback; the room shows an error or a **Click to sync** button in those cases.
+
 ## Checks
 
 ```bash
@@ -60,4 +64,4 @@ npm run lint
 npm test
 ```
 
-The room tests connect separate Socket.IO clients and cover room creation, joining, capacity, reconnection, host-only closure, and empty-room expiry.
+The tests connect separate Socket.IO clients and cover room creation, joining, capacity, reconnection, host-only closure, empty-room expiry, YouTube URL parsing, playback commands, member-only access, and late-join state.

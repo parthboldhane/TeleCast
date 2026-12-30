@@ -4,6 +4,7 @@ import cors from 'cors'
 import express from 'express'
 import { Server } from 'socket.io'
 import type { Socket } from 'socket.io'
+import { parseYouTubeVideoId } from './youtube.js'
 
 const NICKNAME_MAX_LENGTH = 32
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
@@ -29,6 +30,15 @@ export type RoomSnapshot = {
   capacity: number
   createdAt: number
   participants: Participant[]
+  playback: PlaybackState
+}
+
+export type PlaybackState = {
+  videoId: string | null
+  playing: boolean
+  position: number
+  updatedAt: number
+  version: number
 }
 
 export type RoomNotice = {
@@ -47,6 +57,9 @@ export type RoomErrorCode =
   | 'room-expired'
   | 'room-closed'
   | 'room-full'
+  | 'invalid-video-url'
+  | 'invalid-playback-command'
+  | 'not-room-member'
   | 'already-in-room'
   | 'participant-already-connected'
   | 'not-host'
@@ -74,6 +87,7 @@ type ServerRoom = {
   createdAt: number
   participants: Map<string, ServerParticipant>
   emptySince: number | null
+  playback: PlaybackState
   emptyTimer?: NodeJS.Timeout
 }
 
@@ -139,12 +153,21 @@ function snapshot(room: ServerRoom): RoomSnapshot {
     code: room.code,
     capacity: room.capacity,
     createdAt: room.createdAt,
+    playback: playbackSnapshot(room.playback),
     participants: [...room.participants.values()].map((participant) => ({
       id: participant.id,
       nickname: participant.nickname,
       isHost: participant.id === room.hostParticipantId,
       connected: participant.connected,
     })),
+  }
+}
+
+function playbackSnapshot(state: PlaybackState, now = Date.now()): PlaybackState {
+  return {
+    ...state,
+    position: state.videoId && state.playing ? state.position + Math.max(0, now - state.updatedAt) / 1000 : state.position,
+    updatedAt: now,
   }
 }
 
@@ -262,6 +285,21 @@ export function createRoomServer(options: RoomServerOptions = {}) {
     return true
   }
 
+  function findPlaybackRoom(socket: Socket, input: unknown): RoomResult<ServerRoom> {
+    if (!isRecord(input) || typeof input.roomId !== 'string' || !UUID_PATTERN.test(input.roomId) || typeof input.participantId !== 'string' || !UUID_PATTERN.test(input.participantId)) {
+      return failure('invalid-playback-command', 'Playback request is missing valid room or participant details.')
+    }
+    const roomId = input.roomId
+    const participantId = input.participantId.toLowerCase()
+    const room = roomsById.get(roomId)
+    if (!room) return getHistoryError(roomId) ?? failure('room-invalid', 'This room is no longer available.')
+    const participant = room.participants.get(participantId)
+    if (socket.data.roomId !== room.id || socket.data.participantId !== participantId || !participant?.connected || participant.socketId !== socket.id) {
+      return failure('not-room-member', 'Join this room before changing its playback.')
+    }
+    return success(room)
+  }
+
   io.on('connection', (socket) => {
     socket.on('room:create', (input: unknown, ack?: Ack<{ room: RoomSnapshot; hostToken: string }>) => {
       const identity = parseIdentity(input)
@@ -284,6 +322,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
         createdAt: Date.now(),
         participants: new Map(),
         emptySince: null,
+        playback: { videoId: null, playing: false, position: 0, updatedAt: Date.now(), version: 0 },
       }
       const participant: ServerParticipant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true }
       room.participants.set(participant.id, participant)
@@ -370,6 +409,54 @@ export function createRoomServer(options: RoomServerOptions = {}) {
       io.to(room.id).emit('room:closed', { code: room.code, reason: 'closed' as const })
       removeRoom(room, 'closed')
       ack?.(success({ closed: true }))
+    })
+
+    socket.on('playback:load-video', (input: unknown, ack?: Ack<{ playback: PlaybackState }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      if (!isRecord(input) || typeof input.url !== 'string') return ack?.(failure('invalid-video-url', 'Paste a supported YouTube video URL.'))
+      const videoId = parseYouTubeVideoId(input.url)
+      if (!videoId) return ack?.(failure('invalid-video-url', 'Use a YouTube watch, youtu.be, shorts, or embed video URL.'))
+      const room = roomResult.data
+      room.playback = {
+        videoId,
+        playing: false,
+        position: 0,
+        updatedAt: Date.now(),
+        version: room.playback.version + 1,
+      }
+      const playback = playbackSnapshot(room.playback)
+      socket.to(room.id).emit('playback:state', { roomId: room.id, playback })
+      ack?.(success({ playback }))
+    })
+
+    socket.on('playback:command', (input: unknown, ack?: Ack<{ playback: PlaybackState }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      if (!isRecord(input) || !['play', 'pause', 'seek'].includes(String(input.action))) {
+        return ack?.(failure('invalid-playback-command', 'Use a play, pause, or seek command.'))
+      }
+      const room = roomResult.data
+      if (!room.playback.videoId) return ack?.(failure('invalid-playback-command', 'Choose a YouTube video before controlling playback.'))
+      const action = input.action as 'play' | 'pause' | 'seek'
+      if (input.position !== undefined && (typeof input.position !== 'number' || !Number.isFinite(input.position) || input.position < 0 || input.position > 1_000_000)) {
+        return ack?.(failure('invalid-playback-command', 'Playback position must be a valid non-negative number.'))
+      }
+      if (action === 'seek' && typeof input.position !== 'number') {
+        return ack?.(failure('invalid-playback-command', 'A seek command needs a playback position.'))
+      }
+      const updatedAt = Date.now()
+      const current = playbackSnapshot(room.playback, updatedAt)
+      room.playback = {
+        videoId: current.videoId,
+        playing: action === 'play' ? true : action === 'pause' ? false : current.playing,
+        position: typeof input.position === 'number' ? input.position : current.position,
+        updatedAt,
+        version: room.playback.version + 1,
+      }
+      const playback = playbackSnapshot(room.playback)
+      socket.to(room.id).emit('playback:state', { roomId: room.id, playback })
+      ack?.(success({ playback }))
     })
 
     socket.on('disconnect', () => {

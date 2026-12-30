@@ -11,6 +11,15 @@ export type RoomSnapshot = {
   capacity: number
   createdAt: number
   participants: RoomParticipant[]
+  playback: PlaybackState
+}
+
+export type PlaybackState = {
+  videoId: string | null
+  playing: boolean
+  position: number
+  updatedAt: number
+  version: number
 }
 
 export type RoomNotice = {
@@ -29,6 +38,9 @@ export type RoomErrorCode =
   | 'room-expired'
   | 'room-closed'
   | 'room-full'
+  | 'invalid-video-url'
+  | 'invalid-playback-command'
+  | 'not-room-member'
   | 'already-in-room'
   | 'participant-already-connected'
   | 'not-host'

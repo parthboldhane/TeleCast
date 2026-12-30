@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Check, Copy, DoorOpen, Link2, Share2, UsersRound } from 'lucide-react'
 import { Brand } from '../components/Brand'
+import { YouTubePlayer } from '../components/YouTubePlayer'
+import type { PlaybackState } from '../types/rooms'
 import type { RoomNotice, RoomSnapshot } from '../types/rooms'
 
 type RoomPageProps = {
@@ -10,6 +12,9 @@ type RoomPageProps = {
   error: string
   busy: boolean
   connectionState: 'offline' | 'connected' | 'reconnecting'
+  playback: PlaybackState
+  onLoadVideo: (url: string) => Promise<{ ok: true } | { ok: false; message: string }>
+  onPlaybackCommand: (action: 'play' | 'pause' | 'seek', position?: number) => Promise<{ ok: true } | { ok: false; message: string }>
   onLeave: () => void
   onClose: () => void
 }
@@ -20,7 +25,7 @@ function getInvitationLink(code: string) {
   return url.toString()
 }
 
-export function RoomPage({ room, participantId, notices, error, busy, connectionState, onLeave, onClose }: RoomPageProps) {
+export function RoomPage({ room, participantId, notices, error, busy, connectionState, playback, onLoadVideo, onPlaybackCommand, onLeave, onClose }: RoomPageProps) {
   const [copied, setCopied] = useState<'code' | 'link' | null>(null)
   const isHost = room.participants.some((participant) => participant.id === participantId && participant.isHost)
   const inviteLink = getInvitationLink(room.code)
@@ -64,6 +69,8 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
         </div>
 
         {error && <p className="room-error" role="alert">{error}</p>}
+
+        <YouTubePlayer playback={playback} onLoadVideo={onLoadVideo} onCommand={onPlaybackCommand} />
 
         <div className="room-grid">
           <section className="room-panel invite-panel" aria-labelledby="invite-title">

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
-import type { RoomNotice, RoomResult, RoomSnapshot } from '../types/rooms'
+import type { PlaybackState, RoomNotice, RoomResult, RoomSnapshot } from '../types/rooms'
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL ?? 'http://localhost:3001'
 const HOST_TOKEN_PREFIX = 'telecast.hostToken.'
@@ -10,6 +10,9 @@ type ConnectionState = 'offline' | 'connected' | 'reconnecting'
 type Identity = { nickname: string; participantId: string }
 type CreateRoomData = { room: RoomSnapshot; hostToken: string }
 type JoinRoomData = { room: RoomSnapshot }
+type PlaybackData = { playback: PlaybackState }
+type PlaybackAction = 'play' | 'pause' | 'seek'
+type PlaybackActionResult = { ok: true } | { ok: false; message: string }
 
 function isRoomResult<T>(value: unknown): value is RoomResult<T> {
   if (typeof value !== 'object' || value === null || !('ok' in value)) return false
@@ -41,9 +44,19 @@ export function useRoomSession(nickname: string | null, participantId: string) {
   identityRef.current = nickname ? { nickname, participantId } : null
 
   const updateRoom = useCallback((nextRoom: RoomSnapshot | null) => {
-    roomRef.current = nextRoom
-    setRoom(nextRoom)
+    const currentRoom = roomRef.current
+    const mergedRoom = nextRoom && currentRoom?.id === nextRoom.id && currentRoom.playback.version > nextRoom.playback.version
+      ? { ...nextRoom, playback: currentRoom.playback }
+      : nextRoom
+    roomRef.current = mergedRoom
+    setRoom(mergedRoom)
   }, [])
+
+  const updatePlayback = useCallback((roomId: string, playback: PlaybackState) => {
+    const currentRoom = roomRef.current
+    if (!currentRoom || currentRoom.id !== roomId || playback.version < currentRoom.playback.version) return
+    updateRoom({ ...currentRoom, playback })
+  }, [updateRoom])
 
   const emitRequest = useCallback(async <T,>(socket: Socket, event: string, payload: unknown): Promise<RoomResult<T>> => {
     if (!socket.connected) {
@@ -109,6 +122,9 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     socket.on('room:state', (nextRoom: RoomSnapshot) => {
       if (nextRoom.code === activeCodeRef.current) updateRoom(nextRoom)
     })
+    socket.on('playback:state', (message: { roomId: string; playback: PlaybackState }) => {
+      if (message.roomId === roomRef.current?.id) updatePlayback(message.roomId, message.playback)
+    })
     socket.on('room:notice', (notice: RoomNotice) => {
       setNotices((current) => [...current.slice(-49), notice])
     })
@@ -123,7 +139,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     })
     socketRef.current = socket
     return socket
-  }, [rejoinActiveRoom, updateRoom])
+  }, [rejoinActiveRoom, updatePlayback, updateRoom])
 
   const createRoom = useCallback(async () => {
     const identity = identityRef.current
@@ -240,9 +256,46 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     }
   }, [emitRequest, updateRoom])
 
+  const loadVideo = useCallback(async (url: string): Promise<PlaybackActionResult> => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) return { ok: false, message: 'Join a room before loading a video.' }
+    try {
+      const result = await emitRequest<PlaybackData>(getSocket(), 'playback:load-video', {
+        roomId: currentRoom.id,
+        participantId: identity.participantId,
+        url,
+      })
+      if (!result.ok) return { ok: false, message: result.error.message }
+      updatePlayback(currentRoom.id, result.data.playback)
+      return { ok: true }
+    } catch (requestError) {
+      return { ok: false, message: requestError instanceof Error ? requestError.message : 'Could not load this video.' }
+    }
+  }, [emitRequest, getSocket, updatePlayback])
+
+  const sendPlaybackCommand = useCallback(async (action: PlaybackAction, position?: number): Promise<PlaybackActionResult> => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) return { ok: false, message: 'Join a room before controlling playback.' }
+    try {
+      const result = await emitRequest<PlaybackData>(getSocket(), 'playback:command', {
+        roomId: currentRoom.id,
+        participantId: identity.participantId,
+        action,
+        ...(position === undefined ? {} : { position }),
+      })
+      if (!result.ok) return { ok: false, message: result.error.message }
+      updatePlayback(currentRoom.id, result.data.playback)
+      return { ok: true }
+    } catch (requestError) {
+      return { ok: false, message: requestError instanceof Error ? requestError.message : 'Could not sync playback.' }
+    }
+  }, [emitRequest, getSocket, updatePlayback])
+
   useEffect(() => () => {
     socketRef.current?.disconnect()
   }, [])
 
-  return { room, notices, error, busy, connectionState, createRoom, joinRoom, leaveRoom, closeRoom, clearError: () => setError('') }
+  return { room, notices, error, busy, connectionState, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, clearError: () => setError('') }
 }
