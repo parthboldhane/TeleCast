@@ -157,6 +157,37 @@ test('two clients create, join, reconnect, and enforce creator-only close', asyn
   }
 })
 
+test('refreshing with the same participant ID reclaims the existing room slot', async () => {
+  const server = await startServer({ capacity: 2 })
+  const clients: Client[] = []
+  try {
+    const original = await connectClient(server.url)
+    clients.push(original)
+    const participantId = 'd31120b9-4346-45b4-9e7b-3be9efbe2722'
+    const created = await request<{ room: RoomSnapshot; hostToken: string }>(original, 'room:create', { participantId, nickname: 'Refresh Host' })
+    assert.equal(created.ok, true)
+    if (!created.ok) return
+
+    const refreshed = await connectClient(server.url)
+    clients.push(refreshed)
+    const replacedNotice = new Promise<{ code: string }>((resolve) => original.once('room:session-replaced', resolve))
+    const joined = await request<{ room: RoomSnapshot }>(refreshed, 'room:join', {
+      roomCode: created.data.room.code, participantId, nickname: 'Refresh Host',
+    })
+    assert.equal(joined.ok, true)
+    if (!joined.ok) return
+    assert.equal(joined.data.room.participants.length, 1)
+    assert.equal(joined.data.room.participants[0]?.id, participantId)
+    assert.equal((await replacedNotice).code, created.data.room.code)
+    const close = await request<{ closed: true }>(refreshed, 'room:close', {
+      roomId: created.data.room.id, participantId, hostToken: created.data.hostToken,
+    })
+    assert.equal(close.ok, true)
+  } finally {
+    await stopServer(server, clients)
+  }
+})
+
 test('rejects a Socket.IO connection from an origin outside the CORS allowlist', async () => {
   const server = await startServer()
   const clients: Client[] = []
@@ -164,6 +195,25 @@ test('rejects a Socket.IO connection from an origin outside the CORS allowlist',
     await assert.rejects(connectClient(server.url, 'https://unapproved.example'))
   } finally {
     await stopServer(server, clients)
+  }
+})
+
+test('default local CORS accepts both localhost and 127.0.0.1 Vite origins', async () => {
+  const previousCorsOrigins = process.env.CORS_ORIGINS
+  delete process.env.CORS_ORIGINS
+  const server = createRoomServer()
+  if (previousCorsOrigins === undefined) delete process.env.CORS_ORIGINS
+  else process.env.CORS_ORIGINS = previousCorsOrigins
+  server.httpServer.listen(0, '127.0.0.1')
+  await once(server.httpServer, 'listening')
+  const address = server.httpServer.address()
+  assert.ok(address && typeof address !== 'string')
+  const clients: Client[] = []
+  try {
+    clients.push(await connectClient(`http://127.0.0.1:${address.port}`, 'http://localhost:5173'))
+    clients.push(await connectClient(`http://127.0.0.1:${address.port}`, 'http://127.0.0.1:5173'))
+  } finally {
+    await stopServer({ ...server, url: `http://127.0.0.1:${address.port}` }, clients)
   }
 })
 

@@ -51,6 +51,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
   const [reactions, setReactions] = useState<ReactionEvent[]>([])
   const reactionTimersRef = useRef(new Map<string, number>())
   const socketRef = useRef<Socket | null>(null)
+  const mountedRef = useRef(false)
   const roomRef = useRef<RoomSnapshot | null>(null)
   const activeCodeRef = useRef<string | null>(null)
   const identityRef = useRef<Identity | null>(null)
@@ -105,7 +106,6 @@ export function useRoomSession(nickname: string | null, participantId: string) {
 
   const emitRequest = useCallback(async <T,>(socket: Socket, event: string, payload: unknown): Promise<RoomResult<T>> => {
     if (!socket.connected) {
-      setError(SERVER_STARTING_MESSAGE)
       await new Promise<void>((resolve, reject) => {
         const timer = window.setTimeout(() => {
           socket.off('connect', onConnect)
@@ -158,6 +158,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     })
     socket.on('connect_error', () => {
       setConnectionState('reconnecting')
+      setError(SERVER_STARTING_MESSAGE)
     })
     socket.on('room:state', (nextRoom: RoomSnapshot) => {
       if (nextRoom.code === activeCodeRef.current) updateRoom(nextRoom)
@@ -189,6 +190,13 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       try { window.sessionStorage.removeItem(hostTokenKey(message.code)) } catch { /* storage is optional */ }
       updateRoom(null)
       setError(message.reason === 'closed' ? 'The host closed this room.' : 'This room expired after it was empty.')
+      forgetRoomCodeInUrl()
+    })
+    socket.on('room:session-replaced', (message: { code: string }) => {
+      if (message.code !== activeCodeRef.current) return
+      activeCodeRef.current = null
+      updateRoom(null)
+      setError('This room session was reopened in another tab.')
       forgetRoomCodeInUrl()
     })
     socketRef.current = socket
@@ -513,10 +521,18 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     }
   }, [emitRequest, getSocket])
 
-  useEffect(() => () => {
-    for (const timer of reactionTimersRef.current.values()) window.clearTimeout(timer)
-    reactionTimersRef.current.clear()
-    socketRef.current?.disconnect()
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      queueMicrotask(() => {
+        if (mountedRef.current) return
+        for (const timer of reactionTimersRef.current.values()) window.clearTimeout(timer)
+        reactionTimersRef.current.clear()
+        socketRef.current?.disconnect()
+        socketRef.current = null
+      })
+    }
   }, [])
 
   return { room, notices, error, busy, connectionState, screenSignals, callSignals, reactions, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, sendChatMessage, sendReaction, openYouTube, startScreenShare, stopScreenShare, getScreenShareIceServers, sendScreenShareSignal, getCallIceServers, updateCallMediaState, sendCallSignal, clearError: () => setError('') }

@@ -232,7 +232,7 @@ function playbackSnapshot(state: PlaybackState, now = Date.now()): PlaybackState
 
 export function createRoomServer(options: RoomServerOptions = {}) {
   const allowedOrigins = new Set(
-    options.allowedOrigins ?? (process.env.CORS_ORIGINS ?? 'http://localhost:5173').split(',').map((origin) => origin.trim()).filter(Boolean),
+    options.allowedOrigins ?? (process.env.CORS_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173').split(',').map((origin) => origin.trim()).filter(Boolean),
   )
   const capacity = options.capacity ?? positiveInteger(process.env.ROOM_CAPACITY, DEFAULT_ROOM_CAPACITY)
   const emptyRoomTtlMs = options.emptyRoomTtlMs ?? positiveInteger(process.env.ROOM_EMPTY_TTL_MS, DEFAULT_EMPTY_ROOM_TTL_MS)
@@ -421,22 +421,30 @@ export function createRoomServer(options: RoomServerOptions = {}) {
       if (socket.data.roomId && socket.data.roomId !== room.id) return ack?.(failure('already-in-room', 'Leave your current room before joining another.'))
 
       const existingParticipant = room.participants.get(identity.participantId)
-      const reconnecting = existingParticipant !== undefined && !existingParticipant.connected
-      if (existingParticipant?.connected && existingParticipant.socketId !== socket.id) {
-        return ack?.(failure('participant-already-connected', 'This participant is already connected in another tab.'))
-      }
+      const reconnecting = existingParticipant !== undefined
       if (!existingParticipant && room.participants.size >= room.capacity) return ack?.(failure('room-full', 'This room is full.'))
       if (room.emptyTimer) clearTimeout(room.emptyTimer)
       room.emptyTimer = undefined
       room.emptySince = null
       let participant: ServerParticipant
       if (existingParticipant) {
+        const replacedSocketId = existingParticipant.connected && existingParticipant.socketId !== socket.id ? existingParticipant.socketId : null
         clearParticipantTimer(existingParticipant)
         existingParticipant.nickname = identity.nickname
         existingParticipant.socketId = socket.id
         existingParticipant.connected = true
         existingParticipant.mediaState = { microphone: false, camera: false }
         participant = existingParticipant
+        if (replacedSocketId) {
+          const replacedSocket = io.sockets.sockets.get(replacedSocketId)
+          if (replacedSocket) {
+            replacedSocket.emit('room:session-replaced', { code: room.code })
+            replacedSocket.data.roomId = undefined
+            replacedSocket.data.participantId = undefined
+            void replacedSocket.leave(room.id)
+            replacedSocket.disconnect(true)
+          }
+        }
       } else {
         participant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true, mediaState: { microphone: false, camera: false } }
         room.participants.set(participant.id, participant)
