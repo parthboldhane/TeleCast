@@ -31,6 +31,7 @@ export type RoomSnapshot = {
   createdAt: number
   participants: Participant[]
   playback: PlaybackState
+  activePanel: 'room' | 'youtube'
 }
 
 export type PlaybackState = {
@@ -38,6 +39,7 @@ export type PlaybackState = {
   playing: boolean
   position: number
   updatedAt: number
+  serverNow: number
   version: number
 }
 
@@ -88,6 +90,7 @@ type ServerRoom = {
   participants: Map<string, ServerParticipant>
   emptySince: number | null
   playback: PlaybackState
+  activePanel: 'room' | 'youtube'
   emptyTimer?: NodeJS.Timeout
 }
 
@@ -154,6 +157,7 @@ function snapshot(room: ServerRoom): RoomSnapshot {
     capacity: room.capacity,
     createdAt: room.createdAt,
     playback: playbackSnapshot(room.playback),
+    activePanel: room.activePanel,
     participants: [...room.participants.values()].map((participant) => ({
       id: participant.id,
       nickname: participant.nickname,
@@ -168,6 +172,7 @@ function playbackSnapshot(state: PlaybackState, now = Date.now()): PlaybackState
     ...state,
     position: state.videoId && state.playing ? state.position + Math.max(0, now - state.updatedAt) / 1000 : state.position,
     updatedAt: now,
+    serverNow: now,
   }
 }
 
@@ -322,7 +327,8 @@ export function createRoomServer(options: RoomServerOptions = {}) {
         createdAt: Date.now(),
         participants: new Map(),
         emptySince: null,
-        playback: { videoId: null, playing: false, position: 0, updatedAt: Date.now(), version: 0 },
+        playback: { videoId: null, playing: false, position: 0, updatedAt: Date.now(), serverNow: Date.now(), version: 0 },
+        activePanel: 'room',
       }
       const participant: ServerParticipant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true }
       room.participants.set(participant.id, participant)
@@ -423,11 +429,21 @@ export function createRoomServer(options: RoomServerOptions = {}) {
         playing: false,
         position: 0,
         updatedAt: Date.now(),
+        serverNow: Date.now(),
         version: room.playback.version + 1,
       }
       const playback = playbackSnapshot(room.playback)
       socket.to(room.id).emit('playback:state', { roomId: room.id, playback })
       ack?.(success({ playback }))
+    })
+
+    socket.on('room:open-youtube', (input: unknown, ack?: Ack<{ activePanel: 'youtube' }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      const room = roomResult.data
+      room.activePanel = 'youtube'
+      io.to(room.id).emit('room:state', snapshot(room))
+      ack?.(success({ activePanel: 'youtube' }))
     })
 
     socket.on('playback:command', (input: unknown, ack?: Ack<{ playback: PlaybackState }>) => {
@@ -452,6 +468,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
         playing: action === 'play' ? true : action === 'pause' ? false : current.playing,
         position: typeof input.position === 'number' ? input.position : current.position,
         updatedAt,
+        serverNow: updatedAt,
         version: room.playback.version + 1,
       }
       const playback = playbackSnapshot(room.playback)

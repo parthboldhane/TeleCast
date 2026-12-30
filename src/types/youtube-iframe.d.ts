@@ -32,12 +32,17 @@ declare global {
       getPlayerState(): number
       getCurrentTime(): number
       getDuration(): number
+      getVolume(): number
       getVideoData(): { video_id?: string }
       cueVideoById(video: string | { videoId: string; startSeconds?: number }): void
       loadVideoById(video: string | { videoId: string; startSeconds?: number }): void
       playVideo(): void
       pauseVideo(): void
       seekTo(seconds: number, allowSeekAhead: boolean): void
+      setVolume(volume: number): void
+      mute(): void
+      unMute(): void
+      isMuted(): boolean
     }
 
     const Player: new (element: HTMLElement, options: PlayerOptions) => Player

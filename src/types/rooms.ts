@@ -12,6 +12,7 @@ export type RoomSnapshot = {
   createdAt: number
   participants: RoomParticipant[]
   playback: PlaybackState
+  activePanel: 'room' | 'youtube'
 }
 
 export type PlaybackState = {
@@ -19,6 +20,7 @@ export type PlaybackState = {
   playing: boolean
   position: number
   updatedAt: number
+  serverNow: number
   version: number
 }
 

@@ -36,6 +36,22 @@ function waitForState(socket: Client, videoId: string, version: number) {
   })
 }
 
+function waitForYouTubePanel(socket: Client) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.off('room:state', listener)
+      reject(new Error('Timed out waiting for shared YouTube panel'))
+    }, 2_000)
+    const listener = (room: RoomSnapshot) => {
+      if (room.activePanel !== 'youtube') return
+      clearTimeout(timer)
+      socket.off('room:state', listener)
+      resolve()
+    }
+    socket.on('room:state', listener)
+  })
+}
+
 test('members share validated video and latest playback commands with late joiners', async () => {
   const server = createRoomServer({ allowedOrigins: [ORIGIN], capacity: 3 })
   server.httpServer.listen(0, '127.0.0.1')
@@ -56,6 +72,12 @@ test('members share validated video and latest playback commands with late joine
     const guestId = 'ca76d5bc-e3b3-4b25-95da-36c0e9855203'
     const joined = await request<{ room: RoomSnapshot }>(guest, 'room:join', { roomCode: created.data.room.code, participantId: guestId, nickname: 'Guest' })
     assert.equal(joined.ok, true)
+
+    assert.equal(created.data.room.activePanel, 'room')
+    const panelNotice = waitForYouTubePanel(guest)
+    const opened = await request<{ activePanel: 'youtube' }>(host, 'room:open-youtube', { roomId: created.data.room.id, participantId: hostId })
+    assert.equal(opened.ok, true)
+    await panelNotice
 
     const invalid = await request<{ playback: RoomSnapshot['playback'] }>(host, 'playback:load-video', { roomId: created.data.room.id, participantId: hostId, url: 'https://youtube.com.evil.test/watch?v=M7lc1UVf-VE' })
     assert.equal(invalid.ok, false)
@@ -101,6 +123,7 @@ test('members share validated video and latest playback commands with late joine
     const late = await request<{ room: RoomSnapshot }>(lateJoiner, 'room:join', { roomCode: created.data.room.code, participantId: lateId, nickname: 'Late' })
     assert.equal(late.ok, true)
     if (late.ok) {
+      assert.equal(late.data.room.activePanel, 'youtube')
       assert.equal(late.data.room.playback.videoId, videoId)
       assert.equal(late.data.room.playback.position, 35)
       assert.equal(late.data.room.playback.playing, false)

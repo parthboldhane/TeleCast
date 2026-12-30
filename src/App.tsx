@@ -50,6 +50,8 @@ export default function App() {
         busy={roomSession.busy}
         connectionState={roomSession.connectionState}
         playback={roomSession.room.playback}
+        activePanel={roomSession.room.activePanel}
+        onOpenYouTube={roomSession.openYouTube}
         onLoadVideo={roomSession.loadVideo}
         onPlaybackCommand={roomSession.sendPlaybackCommand}
         onLeave={() => void roomSession.leaveRoom()}

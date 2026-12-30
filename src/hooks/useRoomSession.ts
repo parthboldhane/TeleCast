@@ -274,6 +274,24 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     }
   }, [emitRequest, getSocket, updatePlayback])
 
+  const openYouTube = useCallback(async (): Promise<PlaybackActionResult> => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) return { ok: false, message: 'Join a room before opening YouTube.' }
+    try {
+      const result = await emitRequest<{ activePanel: 'youtube' }>(getSocket(), 'room:open-youtube', {
+        roomId: currentRoom.id,
+        participantId: identity.participantId,
+      })
+      if (!result.ok) return { ok: false, message: result.error.message }
+      const latestRoom = roomRef.current
+      if (latestRoom?.id === currentRoom.id) updateRoom({ ...latestRoom, activePanel: result.data.activePanel })
+      return { ok: true }
+    } catch (requestError) {
+      return { ok: false, message: requestError instanceof Error ? requestError.message : 'Could not open YouTube for the room.' }
+    }
+  }, [emitRequest, getSocket, updateRoom])
+
   const sendPlaybackCommand = useCallback(async (action: PlaybackAction, position?: number): Promise<PlaybackActionResult> => {
     const currentRoom = roomRef.current
     const identity = identityRef.current
@@ -297,5 +315,5 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     socketRef.current?.disconnect()
   }, [])
 
-  return { room, notices, error, busy, connectionState, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, clearError: () => setError('') }
+  return { room, notices, error, busy, connectionState, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, openYouTube, clearError: () => setError('') }
 }

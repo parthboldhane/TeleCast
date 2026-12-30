@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Copy, DoorOpen, Link2, Share2, UsersRound } from 'lucide-react'
+import { Check, Copy, DoorOpen, Link2, Play, Share2, UsersRound } from 'lucide-react'
 import { Brand } from '../components/Brand'
 import { YouTubePlayer } from '../components/YouTubePlayer'
 import type { PlaybackState } from '../types/rooms'
@@ -13,6 +13,8 @@ type RoomPageProps = {
   busy: boolean
   connectionState: 'offline' | 'connected' | 'reconnecting'
   playback: PlaybackState
+  activePanel: 'room' | 'youtube'
+  onOpenYouTube: () => Promise<{ ok: true } | { ok: false; message: string }>
   onLoadVideo: (url: string) => Promise<{ ok: true } | { ok: false; message: string }>
   onPlaybackCommand: (action: 'play' | 'pause' | 'seek', position?: number) => Promise<{ ok: true } | { ok: false; message: string }>
   onLeave: () => void
@@ -25,8 +27,9 @@ function getInvitationLink(code: string) {
   return url.toString()
 }
 
-export function RoomPage({ room, participantId, notices, error, busy, connectionState, playback, onLoadVideo, onPlaybackCommand, onLeave, onClose }: RoomPageProps) {
+export function RoomPage({ room, participantId, notices, error, busy, connectionState, playback, activePanel, onOpenYouTube, onLoadVideo, onPlaybackCommand, onLeave, onClose }: RoomPageProps) {
   const [copied, setCopied] = useState<'code' | 'link' | null>(null)
+  const [openError, setOpenError] = useState('')
   const isHost = room.participants.some((participant) => participant.id === participantId && participant.isHost)
   const inviteLink = getInvitationLink(room.code)
 
@@ -70,7 +73,20 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
 
         {error && <p className="room-error" role="alert">{error}</p>}
 
-        <YouTubePlayer playback={playback} onLoadVideo={onLoadVideo} onCommand={onPlaybackCommand} />
+        {activePanel === 'youtube' ? (
+          <YouTubePlayer playback={playback} onLoadVideo={onLoadVideo} onCommand={onPlaybackCommand} />
+        ) : (
+          <section className="watch-launch-card" aria-labelledby="watch-launch-title">
+            <span className="panel-kicker">READY WHEN YOU ARE</span>
+            <h2 id="watch-launch-title">Make it a movie night.</h2>
+            <p>Open the shared YouTube player for everyone in this room.</p>
+            {openError && <p className="room-error" role="alert">{openError}</p>}
+            <button className="primary-button" type="button" onClick={() => {
+              setOpenError('')
+              void onOpenYouTube().then((result) => { if (!result.ok) setOpenError(result.message) })
+            }}><Play size={16} fill="currentColor" /> Watch YouTube</button>
+          </section>
+        )}
 
         <div className="room-grid">
           <section className="room-panel invite-panel" aria-labelledby="invite-title">
