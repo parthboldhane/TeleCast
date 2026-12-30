@@ -3,7 +3,10 @@ export type RoomParticipant = {
   nickname: string
   isHost: boolean
   connected: boolean
+  mediaState: ParticipantMediaState
 }
+
+export type ParticipantMediaState = { microphone: boolean; camera: boolean }
 
 export type RoomSnapshot = {
   id: string
@@ -48,6 +51,8 @@ export type ScreenShareSignalMessage = {
   signal: RTCSessionDescriptionInit | RTCIceCandidateInit
 }
 
+export type CallSignalMessage = ScreenShareSignalMessage
+
 export type PlaybackState = {
   videoId: string | null
   playing: boolean
@@ -80,6 +85,8 @@ export type RoomErrorCode =
   | 'chat-rate-limited'
   | 'invalid-reaction'
   | 'reaction-rate-limited'
+  | 'invalid-call-signal'
+  | 'invalid-media-state'
   | 'screen-share-active'
   | 'screen-share-inactive'
   | 'not-room-member'

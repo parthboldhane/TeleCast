@@ -23,7 +23,10 @@ export type Participant = {
   nickname: string
   isHost: boolean
   connected: boolean
+  mediaState: ParticipantMediaState
 }
+
+export type ParticipantMediaState = { microphone: boolean; camera: boolean }
 
 export type RoomSnapshot = {
   id: string
@@ -40,6 +43,7 @@ export type RoomSnapshot = {
 export type ChatMessage = { id: string; senderId: string; senderNickname: string; text: string; createdAt: number }
 export type ReactionEmoji = '😱' | '👻' | '😨' | '😂' | '❤️' | '😭' | '😮' | '👏' | '🔥'
 export type ReactionEvent = { id: string; roomId: string; senderId: string; senderNickname: string; emoji: ReactionEmoji; createdAt: number }
+export type CallSignalMessage = { roomId: string; signalId: string; fromParticipantId: string; signal: unknown }
 
 export type ScreenShareState = {
   sharerId: string
@@ -78,6 +82,8 @@ export type RoomErrorCode =
   | 'chat-rate-limited'
   | 'invalid-reaction'
   | 'reaction-rate-limited'
+  | 'invalid-call-signal'
+  | 'invalid-media-state'
   | 'screen-share-active'
   | 'screen-share-inactive'
   | 'not-room-member'
@@ -96,6 +102,7 @@ type ServerParticipant = {
   nickname: string
   socketId: string | null
   connected: boolean
+  mediaState: ParticipantMediaState
   disconnectTimer?: NodeJS.Timeout
 }
 
@@ -209,6 +216,7 @@ function snapshot(room: ServerRoom): RoomSnapshot {
       nickname: participant.nickname,
       isHost: participant.id === room.hostParticipantId,
       connected: participant.connected,
+      mediaState: { ...participant.mediaState },
     })),
   }
 }
@@ -385,7 +393,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
         screenShare: null,
         messages: [],
       }
-      const participant: ServerParticipant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true }
+      const participant: ServerParticipant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true, mediaState: { microphone: false, camera: false } }
       room.participants.set(participant.id, participant)
       roomsById.set(room.id, room)
       roomsByCode.set(room.code, room)
@@ -427,9 +435,10 @@ export function createRoomServer(options: RoomServerOptions = {}) {
         existingParticipant.nickname = identity.nickname
         existingParticipant.socketId = socket.id
         existingParticipant.connected = true
+        existingParticipant.mediaState = { microphone: false, camera: false }
         participant = existingParticipant
       } else {
-        participant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true }
+        participant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true, mediaState: { microphone: false, camera: false } }
         room.participants.set(participant.id, participant)
       }
       socket.join(room.id)
@@ -593,6 +602,47 @@ export function createRoomServer(options: RoomServerOptions = {}) {
       ack?.(success({ iceServers: getIceServers() }))
     })
 
+    socket.on('call:ice-config', (input: unknown, ack?: Ack<{ iceServers: IceServerConfig[] }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      ack?.(success({ iceServers: getIceServers() }))
+    })
+
+    socket.on('call:media-state', (input: unknown, ack?: Ack<{ mediaState: ParticipantMediaState }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      if (!isRecord(input) || typeof input.microphone !== 'boolean' || typeof input.camera !== 'boolean') {
+        return ack?.(failure('invalid-media-state', 'Microphone and camera state must be true or false.'))
+      }
+      const room = roomResult.data
+      const participant = room.participants.get(socket.data.participantId as string)
+      if (!participant) return ack?.(failure('not-room-member', 'Join this room before changing call media.'))
+      participant.mediaState = { microphone: input.microphone, camera: input.camera }
+      emitState(room)
+      ack?.(success({ mediaState: { ...participant.mediaState } }))
+    })
+
+    socket.on('call:signal', (input: unknown, ack?: Ack<{ sent: true }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      if (!isRecord(input) || typeof input.targetParticipantId !== 'string' || !UUID_PATTERN.test(input.targetParticipantId) || typeof input.signalId !== 'string' || !UUID_PATTERN.test(input.signalId) || !isRtcSignal(input.signal)) {
+        return ack?.(failure('invalid-call-signal', 'The call connection signal was invalid.'))
+      }
+      const room = roomResult.data
+      const fromParticipantId = socket.data.participantId as string
+      const targetParticipantId = input.targetParticipantId.toLowerCase()
+      if (targetParticipantId === fromParticipantId) return ack?.(failure('invalid-call-signal', 'Call signals must target another room member.'))
+      const target = room.participants.get(targetParticipantId)
+      if (!target?.connected || !target.socketId) return ack?.(failure('not-room-member', 'The other participant is not connected to this room.'))
+      io.to(target.socketId).emit('call:signal', {
+        roomId: room.id,
+        signalId: input.signalId,
+        fromParticipantId,
+        signal: input.signal,
+      } satisfies CallSignalMessage)
+      ack?.(success({ sent: true }))
+    })
+
     socket.on('screen-share:signal', (input: unknown, ack?: Ack<{ sent: true }>) => {
       const roomResult = findPlaybackRoom(socket, input)
       if (!roomResult.ok) return ack?.(roomResult)
@@ -658,6 +708,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
       if (room.screenShare?.sharerId === participant.id) room.screenShare = null
       participant.connected = false
       participant.socketId = null
+      participant.mediaState = { microphone: false, camera: false }
       participant.disconnectTimer = setTimeout(() => {
         if (roomsById.get(room.id) === room && room.participants.get(participant.id) === participant && !participant.connected) {
           removeParticipant(room, participant)

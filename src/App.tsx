@@ -64,6 +64,10 @@ export default function App() {
         onSendChatMessage={roomSession.sendChatMessage}
         onSendReaction={roomSession.sendReaction}
         screenSignals={roomSession.screenSignals}
+        callSignals={roomSession.callSignals}
+        onGetCallIceServers={roomSession.getCallIceServers}
+        onSendCallSignal={roomSession.sendCallSignal}
+        onUpdateCallMediaState={roomSession.updateCallMediaState}
         onStartScreenShare={roomSession.startScreenShare}
         onStopScreenShare={roomSession.stopScreenShare}
         getScreenShareIceServers={roomSession.getScreenShareIceServers}

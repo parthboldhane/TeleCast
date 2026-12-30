@@ -5,7 +5,8 @@ import { YouTubePlayer } from '../components/YouTubePlayer'
 import { ScreenSharePanel } from '../components/ScreenSharePanel'
 import { ChatPanel } from '../components/ChatPanel'
 import { ReactionLayer, ReactionPicker } from '../components/ReactionLayer'
-import type { ChatMessage, PlaybackState, ReactionEmoji, ReactionEvent, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
+import { VoiceVideoCall } from '../components/VoiceVideoCall'
+import type { CallSignalMessage, ChatMessage, ParticipantMediaState, PlaybackState, ReactionEmoji, ReactionEvent, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
 import type { RoomNotice, RoomSnapshot } from '../types/rooms'
 import { createRoomInvitationUrl } from '../utils/roomLinks'
 
@@ -26,6 +27,10 @@ type RoomPageProps = {
   onSendChatMessage: (text: string) => Promise<{ ok: true } | { ok: false; message: string }>
   onSendReaction: (emoji: ReactionEmoji) => Promise<{ ok: true } | { ok: false; message: string }>
   screenSignals: ScreenShareSignalMessage[]
+  callSignals: CallSignalMessage[]
+  onGetCallIceServers: () => Promise<{ urls: string[]; username?: string; credential?: string }[]>
+  onSendCallSignal: (targetParticipantId: string, signal: RTCSessionDescriptionInit | RTCIceCandidateInit) => Promise<boolean>
+  onUpdateCallMediaState: (mediaState: ParticipantMediaState) => Promise<boolean>
   onStartScreenShare: () => Promise<{ ok: true; sharing: ScreenShareState } | { ok: false; message: string }>
   onStopScreenShare: () => Promise<{ ok: true } | { ok: false; message: string }>
   getScreenShareIceServers: () => Promise<{ urls: string[]; username?: string; credential?: string }[]>
@@ -38,7 +43,7 @@ function getInvitationLink(code: string) {
   return createRoomInvitationUrl(window.location.origin, code)
 }
 
-export function RoomPage({ room, participantId, notices, error, busy, connectionState, playback, messages, reactions, activePanel, onOpenYouTube, onLoadVideo, onPlaybackCommand, onSendChatMessage, onSendReaction, screenSignals, onStartScreenShare, onStopScreenShare, getScreenShareIceServers, sendScreenShareSignal, onLeave, onClose }: RoomPageProps) {
+export function RoomPage({ room, participantId, notices, error, busy, connectionState, playback, messages, reactions, activePanel, onOpenYouTube, onLoadVideo, onPlaybackCommand, onSendChatMessage, onSendReaction, screenSignals, callSignals, onGetCallIceServers, onSendCallSignal, onUpdateCallMediaState, onStartScreenShare, onStopScreenShare, getScreenShareIceServers, sendScreenShareSignal, onLeave, onClose }: RoomPageProps) {
   const [copied, setCopied] = useState<'code' | 'link' | null>(null)
   const [openError, setOpenError] = useState('')
   const [reactionError, setReactionError] = useState('')
@@ -98,8 +103,13 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
             <ScreenSharePanel room={room} participantId={participantId} signals={screenSignals} reactions={reactions} onStart={onStartScreenShare} onStop={onStopScreenShare} getIceServers={getScreenShareIceServers} sendSignal={sendScreenShareSignal} />
           </div>
         </section>
-        {activePanel === 'youtube' && <YouTubePlayer playback={playback} onLoadVideo={onLoadVideo} onCommand={onPlaybackCommand} />}
-        {activePanel === 'youtube' && !room.screenShare && <div className="youtube-reaction-stage"><ReactionLayer reactions={reactions} /></div>}
+        <div className={`room-media-layout${activePanel === 'youtube' ? ' has-youtube' : ''}`}>
+          {activePanel === 'youtube' && <div className="room-media-player">
+            <YouTubePlayer playback={playback} onLoadVideo={onLoadVideo} onCommand={onPlaybackCommand} />
+            {!room.screenShare && <div className="youtube-reaction-stage"><ReactionLayer reactions={reactions} /></div>}
+          </div>}
+          <VoiceVideoCall room={room} participantId={participantId} signals={callSignals} getIceServers={onGetCallIceServers} sendSignal={onSendCallSignal} updateMediaState={onUpdateCallMediaState} />
+        </div>
         <ReactionPicker onReact={(emoji) => {
           setReactionError('')
           void onSendReaction(emoji).then((result) => { if (!result.ok) setReactionError(result.message) })

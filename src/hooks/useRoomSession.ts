@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
-import type { ChatMessage, PlaybackState, ReactionEmoji, ReactionEvent, RoomNotice, RoomResult, RoomSnapshot, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
+import type { CallSignalMessage, ChatMessage, ParticipantMediaState, PlaybackState, ReactionEmoji, ReactionEvent, RoomNotice, RoomResult, RoomSnapshot, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
 import { clearRoomCodeFromUrl } from '../utils/roomLinks'
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL?.trim() || (import.meta.env.DEV ? 'http://localhost:3001' : '')
@@ -47,6 +47,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
   const [busy, setBusy] = useState(false)
   const [connectionState, setConnectionState] = useState<ConnectionState>('offline')
   const [screenSignals, setScreenSignals] = useState<ScreenShareSignalMessage[]>([])
+  const [callSignals, setCallSignals] = useState<CallSignalMessage[]>([])
   const [reactions, setReactions] = useState<ReactionEvent[]>([])
   const reactionTimersRef = useRef(new Map<string, number>())
   const socketRef = useRef<Socket | null>(null)
@@ -168,6 +169,10 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       if (message.roomId !== roomRef.current?.id) return
       setScreenSignals((current) => [...current.slice(-199), message])
     })
+    socket.on('call:signal', (message: CallSignalMessage) => {
+      if (message.roomId !== roomRef.current?.id) return
+      setCallSignals((current) => [...current.slice(-199), message])
+    })
     socket.on('chat:message', (message: ChatMessage) => {
       const currentRoom = roomRef.current
       if (!currentRoom || !currentRoom.participants.some((participant) => participant.id === message.senderId)) return
@@ -209,6 +214,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       try { window.sessionStorage.setItem(hostTokenKey(result.data.room.code), result.data.hostToken) } catch { /* server still verifies the token */ }
       setNotices([])
       setScreenSignals([])
+      setCallSignals([])
       clearReactions()
       updateRoom(result.data.room)
       return true
@@ -240,6 +246,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       try { hostTokenRef.current = window.sessionStorage.getItem(hostTokenKey(result.data.room.code)) } catch { /* storage is optional */ }
       setNotices([])
       setScreenSignals([])
+      setCallSignals([])
       clearReactions()
       updateRoom(result.data.room)
       return true
@@ -266,6 +273,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     updateRoom(null)
     setNotices([])
     setScreenSignals([])
+    setCallSignals([])
     clearReactions()
     setError('')
     forgetRoomCodeInUrl()
@@ -302,6 +310,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       updateRoom(null)
       setNotices([])
       setScreenSignals([])
+      setCallSignals([])
       clearReactions()
       forgetRoomCodeInUrl()
       return true
@@ -458,11 +467,57 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     }
   }, [emitRequest, getSocket])
 
+  const getCallIceServers = useCallback(async (): Promise<IceServerConfig[]> => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) throw new Error('Join a room before opening a call connection.')
+    const result = await emitRequest<{ iceServers: IceServerConfig[] }>(getSocket(), 'call:ice-config', {
+      roomId: currentRoom.id,
+      participantId: identity.participantId,
+    })
+    if (!result.ok) throw new Error(result.error.message)
+    return result.data.iceServers
+  }, [emitRequest, getSocket])
+
+  const updateCallMediaState = useCallback(async (mediaState: ParticipantMediaState): Promise<boolean> => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) return false
+    try {
+      const result = await emitRequest<{ mediaState: ParticipantMediaState }>(getSocket(), 'call:media-state', {
+        roomId: currentRoom.id,
+        participantId: identity.participantId,
+        ...mediaState,
+      })
+      return result.ok
+    } catch {
+      return false
+    }
+  }, [emitRequest, getSocket])
+
+  const sendCallSignal = useCallback(async (targetParticipantId: string, signal: RTCSessionDescriptionInit | RTCIceCandidateInit): Promise<boolean> => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) return false
+    try {
+      const result = await emitRequest<{ sent: true }>(getSocket(), 'call:signal', {
+        roomId: currentRoom.id,
+        participantId: identity.participantId,
+        targetParticipantId,
+        signalId: crypto.randomUUID(),
+        signal,
+      })
+      return result.ok
+    } catch {
+      return false
+    }
+  }, [emitRequest, getSocket])
+
   useEffect(() => () => {
     for (const timer of reactionTimersRef.current.values()) window.clearTimeout(timer)
     reactionTimersRef.current.clear()
     socketRef.current?.disconnect()
   }, [])
 
-  return { room, notices, error, busy, connectionState, screenSignals, reactions, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, sendChatMessage, sendReaction, openYouTube, startScreenShare, stopScreenShare, getScreenShareIceServers, sendScreenShareSignal, clearError: () => setError('') }
+  return { room, notices, error, busy, connectionState, screenSignals, callSignals, reactions, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, sendChatMessage, sendReaction, openYouTube, startScreenShare, stopScreenShare, getScreenShareIceServers, sendScreenShareSignal, getCallIceServers, updateCallMediaState, sendCallSignal, clearError: () => setError('') }
 }
