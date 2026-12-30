@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
-import type { PlaybackState, RoomNotice, RoomResult, RoomSnapshot } from '../types/rooms'
+import type { PlaybackState, RoomNotice, RoomResult, RoomSnapshot, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
+import { clearRoomCodeFromUrl } from '../utils/roomLinks'
 
-const SERVER_URL = import.meta.env.VITE_SERVER_URL ?? 'http://localhost:3001'
+const SERVER_URL = import.meta.env.VITE_SERVER_URL?.trim() || (import.meta.env.DEV ? 'http://localhost:3001' : '')
 const HOST_TOKEN_PREFIX = 'telecast.hostToken.'
 const ACK_TIMEOUT_MS = 8_000
+const SERVER_WAKE_TIMEOUT_MS = 65_000
+const SERVER_STARTING_MESSAGE = 'Starting server, this can take about a minute.'
 
 type ConnectionState = 'offline' | 'connected' | 'reconnecting'
 type Identity = { nickname: string; participantId: string }
@@ -13,6 +16,8 @@ type JoinRoomData = { room: RoomSnapshot }
 type PlaybackData = { playback: PlaybackState }
 type PlaybackAction = 'play' | 'pause' | 'seek'
 type PlaybackActionResult = { ok: true } | { ok: false; message: string }
+type ScreenShareActionResult = { ok: true; sharing: ScreenShareState } | { ok: false; message: string }
+type IceServerConfig = { urls: string[]; username?: string; credential?: string }
 
 function isRoomResult<T>(value: unknown): value is RoomResult<T> {
   if (typeof value !== 'object' || value === null || !('ok' in value)) return false
@@ -26,8 +31,7 @@ function hostTokenKey(roomCode: string) {
 
 function forgetRoomCodeInUrl() {
   const url = new URL(window.location.href)
-  url.searchParams.delete('room')
-  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+  window.history.replaceState({}, '', clearRoomCodeFromUrl(url))
 }
 
 export function useRoomSession(nickname: string | null, participantId: string) {
@@ -36,6 +40,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [connectionState, setConnectionState] = useState<ConnectionState>('offline')
+  const [screenSignals, setScreenSignals] = useState<ScreenShareSignalMessage[]>([])
   const socketRef = useRef<Socket | null>(null)
   const roomRef = useRef<RoomSnapshot | null>(null)
   const activeCodeRef = useRef<string | null>(null)
@@ -60,26 +65,20 @@ export function useRoomSession(nickname: string | null, participantId: string) {
 
   const emitRequest = useCallback(async <T,>(socket: Socket, event: string, payload: unknown): Promise<RoomResult<T>> => {
     if (!socket.connected) {
+      setError(SERVER_STARTING_MESSAGE)
       await new Promise<void>((resolve, reject) => {
         const timer = window.setTimeout(() => {
           socket.off('connect', onConnect)
-          socket.off('connect_error', onError)
-          reject(new Error('The room server did not respond. Try again.'))
-        }, ACK_TIMEOUT_MS)
+          reject(new Error('The room server did not start within about a minute. Please try again.'))
+        }, SERVER_WAKE_TIMEOUT_MS)
         const onConnect = () => {
           window.clearTimeout(timer)
-          socket.off('connect_error', onError)
           resolve()
         }
-        const onError = () => {
-          window.clearTimeout(timer)
-          socket.off('connect', onConnect)
-          reject(new Error('Could not connect to the room server. Check that it is running.'))
-        }
         socket.once('connect', onConnect)
-        socket.once('connect_error', onError)
         socket.connect()
       })
+      setError((current) => current === SERVER_STARTING_MESSAGE ? '' : current)
     }
     const response: unknown = await socket.timeout(ACK_TIMEOUT_MS).emitWithAck(event, payload)
     if (!isRoomResult<T>(response)) throw new Error('The room server returned an invalid response.')
@@ -108,7 +107,8 @@ export function useRoomSession(nickname: string | null, participantId: string) {
 
   const getSocket = useCallback(() => {
     if (socketRef.current) return socketRef.current
-    const socket = io(SERVER_URL, { autoConnect: false, reconnection: true, reconnectionAttempts: 8, timeout: ACK_TIMEOUT_MS })
+    if (!SERVER_URL) throw new Error('Set VITE_SERVER_URL to the deployed TeleCast server URL.')
+    const socket = io(SERVER_URL, { autoConnect: false, reconnection: true, reconnectionAttempts: Infinity, reconnectionDelay: 1_000, reconnectionDelayMax: 5_000, timeout: ACK_TIMEOUT_MS })
     socket.on('connect', () => {
       setConnectionState('connected')
       if (activeCodeRef.current) void rejoinActiveRoom(socket)
@@ -124,6 +124,10 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     })
     socket.on('playback:state', (message: { roomId: string; playback: PlaybackState }) => {
       if (message.roomId === roomRef.current?.id) updatePlayback(message.roomId, message.playback)
+    })
+    socket.on('screen-share:signal', (message: ScreenShareSignalMessage) => {
+      if (message.roomId !== roomRef.current?.id) return
+      setScreenSignals((current) => [...current.slice(-199), message])
     })
     socket.on('room:notice', (notice: RoomNotice) => {
       setNotices((current) => [...current.slice(-49), notice])
@@ -159,6 +163,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       hostTokenRef.current = result.data.hostToken
       try { window.sessionStorage.setItem(hostTokenKey(result.data.room.code), result.data.hostToken) } catch { /* server still verifies the token */ }
       setNotices([])
+      setScreenSignals([])
       updateRoom(result.data.room)
       return true
     } catch (requestError) {
@@ -188,6 +193,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       hostTokenRef.current = null
       try { hostTokenRef.current = window.sessionStorage.getItem(hostTokenKey(result.data.room.code)) } catch { /* storage is optional */ }
       setNotices([])
+      setScreenSignals([])
       updateRoom(result.data.room)
       return true
     } catch (requestError) {
@@ -212,6 +218,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     hostTokenRef.current = null
     updateRoom(null)
     setNotices([])
+    setScreenSignals([])
     setError('')
     forgetRoomCodeInUrl()
   }, [emitRequest, updateRoom])
@@ -246,6 +253,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       try { window.sessionStorage.removeItem(hostTokenKey(currentRoom.code)) } catch { /* storage is optional */ }
       updateRoom(null)
       setNotices([])
+      setScreenSignals([])
       forgetRoomCodeInUrl()
       return true
     } catch (requestError) {
@@ -311,9 +319,75 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     }
   }, [emitRequest, getSocket, updatePlayback])
 
+  const startScreenShare = useCallback(async (): Promise<ScreenShareActionResult> => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) return { ok: false, message: 'Join a room before sharing your screen.' }
+    try {
+      const result = await emitRequest<{ sharing: ScreenShareState }>(getSocket(), 'screen-share:start', {
+        roomId: currentRoom.id,
+        participantId: identity.participantId,
+      })
+      if (!result.ok) return { ok: false, message: result.error.message }
+      const latestRoom = roomRef.current
+      if (latestRoom?.id === currentRoom.id) updateRoom({ ...latestRoom, screenShare: result.data.sharing })
+      return { ok: true, sharing: result.data.sharing }
+    } catch (requestError) {
+      return { ok: false, message: requestError instanceof Error ? requestError.message : 'Could not start screen sharing.' }
+    }
+  }, [emitRequest, getSocket, updateRoom])
+
+  const stopScreenShare = useCallback(async (): Promise<PlaybackActionResult> => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) return { ok: false, message: 'Join a room before stopping screen sharing.' }
+    try {
+      const result = await emitRequest<{ stopped: boolean }>(getSocket(), 'screen-share:stop', {
+        roomId: currentRoom.id,
+        participantId: identity.participantId,
+      })
+      if (!result.ok) return { ok: false, message: result.error.message }
+      const latestRoom = roomRef.current
+      if (latestRoom?.id === currentRoom.id) updateRoom({ ...latestRoom, screenShare: null })
+      return { ok: true }
+    } catch (requestError) {
+      return { ok: false, message: requestError instanceof Error ? requestError.message : 'Could not stop screen sharing.' }
+    }
+  }, [emitRequest, getSocket, updateRoom])
+
+  const getScreenShareIceServers = useCallback(async (): Promise<IceServerConfig[]> => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) throw new Error('Join a room before opening a screen-share connection.')
+    const result = await emitRequest<{ iceServers: IceServerConfig[] }>(getSocket(), 'screen-share:ice-config', {
+      roomId: currentRoom.id,
+      participantId: identity.participantId,
+    })
+    if (!result.ok) throw new Error(result.error.message)
+    return result.data.iceServers
+  }, [emitRequest, getSocket])
+
+  const sendScreenShareSignal = useCallback(async (targetParticipantId: string, signal: RTCSessionDescriptionInit | RTCIceCandidateInit): Promise<boolean> => {
+    const currentRoom = roomRef.current
+    const identity = identityRef.current
+    if (!currentRoom || !identity) return false
+    try {
+      const result = await emitRequest<{ sent: true }>(getSocket(), 'screen-share:signal', {
+        roomId: currentRoom.id,
+        participantId: identity.participantId,
+        targetParticipantId,
+        signalId: crypto.randomUUID(),
+        signal,
+      })
+      return result.ok
+    } catch {
+      return false
+    }
+  }, [emitRequest, getSocket])
+
   useEffect(() => () => {
     socketRef.current?.disconnect()
   }, [])
 
-  return { room, notices, error, busy, connectionState, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, openYouTube, clearError: () => setError('') }
+  return { room, notices, error, busy, connectionState, screenSignals, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, openYouTube, startScreenShare, stopScreenShare, getScreenShareIceServers, sendScreenShareSignal, clearError: () => setError('') }
 }

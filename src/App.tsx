@@ -5,25 +5,30 @@ import { useRoomSession } from './hooks/useRoomSession'
 import { HomePage } from './pages/HomePage'
 import { RoomPage } from './pages/RoomPage'
 import { WelcomePage } from './pages/WelcomePage'
+import { readRoomCodeFromUrl } from './utils/roomLinks'
 
 export default function App() {
   const { nickname, saveNickname } = useNickname()
   const participantId = useParticipantId()
   const [editing, setEditing] = useState(false)
-  const inviteCode = useState(() => new URLSearchParams(window.location.search).get('room') ?? '')[0]
+  const inviteCode = useState(() => readRoomCodeFromUrl(new URL(window.location.href)))[0]
+  const [inviteAttempt, setInviteAttempt] = useState(0)
   const handledInvite = useRef(false)
   const roomSession = useRoomSession(nickname, participantId)
 
   useEffect(() => {
     if (!nickname || !inviteCode || handledInvite.current) return
     handledInvite.current = true
-    void roomSession.joinRoom(inviteCode)
-  }, [inviteCode, nickname, roomSession.joinRoom])
+    void roomSession.joinRoom(inviteCode).then((joined) => {
+      if (!joined) handledInvite.current = false
+    })
+  }, [inviteAttempt, inviteCode, nickname, roomSession.joinRoom])
 
   useEffect(() => {
     if (!roomSession.room) return
     const url = new URL(window.location.href)
-    url.searchParams.set('room', roomSession.room.code)
+    url.pathname = `/room/${roomSession.room.code}`
+    url.searchParams.delete('room')
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
   }, [roomSession.room?.code])
 
@@ -54,6 +59,11 @@ export default function App() {
         onOpenYouTube={roomSession.openYouTube}
         onLoadVideo={roomSession.loadVideo}
         onPlaybackCommand={roomSession.sendPlaybackCommand}
+        screenSignals={roomSession.screenSignals}
+        onStartScreenShare={roomSession.startScreenShare}
+        onStopScreenShare={roomSession.stopScreenShare}
+        getScreenShareIceServers={roomSession.getScreenShareIceServers}
+        sendScreenShareSignal={roomSession.sendScreenShareSignal}
         onLeave={() => void roomSession.leaveRoom()}
         onClose={() => void roomSession.closeRoom()}
       />
@@ -65,9 +75,15 @@ export default function App() {
       nickname={nickname}
       busy={roomSession.busy}
       error={roomSession.error}
+      inviteCode={inviteCode}
       onEditNickname={() => setEditing(true)}
       onCreateRoom={() => void roomSession.createRoom()}
       onJoinRoom={roomSession.joinRoom}
+      onRetryInvite={() => {
+        if (!inviteCode) return
+        handledInvite.current = false
+        setInviteAttempt((attempt) => attempt + 1)
+      }}
       onClearError={roomSession.clearError}
     />
   )

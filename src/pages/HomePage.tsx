@@ -8,13 +8,15 @@ type HomePageProps = {
   nickname: string
   busy: boolean
   error: string
+  inviteCode: string
   onEditNickname: () => void
   onCreateRoom: () => void
   onJoinRoom: (code: string) => Promise<boolean>
+  onRetryInvite: () => void
   onClearError: () => void
 }
 
-export function HomePage({ nickname, busy, error, onEditNickname, onCreateRoom, onJoinRoom, onClearError }: HomePageProps) {
+export function HomePage({ nickname, busy, error, inviteCode, onEditNickname, onCreateRoom, onJoinRoom, onRetryInvite, onClearError }: HomePageProps) {
   const [joinDialogOpen, setJoinDialogOpen] = useState(false)
 
   return (
@@ -39,7 +41,7 @@ export function HomePage({ nickname, busy, error, onEditNickname, onCreateRoom, 
           <div><span className="panel-kicker">MAKE IT A MOVIE NIGHT</span><h2>Get everyone together</h2></div>
           <div className="next-up"><Sparkles size={15} /> Your next favorite ritual</div>
         </div>
-        {error && <div className="home-error" role="alert"><span>{error}</span><button type="button" onClick={onClearError}>Dismiss</button></div>}
+        {error && <div className="home-error" role="alert"><span>{error}</span>{inviteCode && <button type="button" disabled={busy} onClick={onRetryInvite}>Retry invite</button>}<button type="button" onClick={onClearError}>Dismiss</button></div>}
         <div className="feature-grid">
           <FeatureCard kind="create" title="Create a room" description="Start a watch party and bring your favorite people along." disabled={busy} onClick={onCreateRoom} />
           <FeatureCard kind="join" title="Join a room" description="Have an invite code? We’ll find your friend’s room." disabled={busy} onClick={() => { onClearError(); setJoinDialogOpen(true) }} />

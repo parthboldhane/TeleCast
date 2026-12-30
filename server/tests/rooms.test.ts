@@ -167,6 +167,17 @@ test('rejects a Socket.IO connection from an origin outside the CORS allowlist',
   }
 })
 
+test('exposes a healthy response for deployment health checks', async () => {
+  const server = await startServer()
+  try {
+    const response = await fetch(`${server.url}/health`)
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { status: 'ok' })
+  } finally {
+    await stopServer(server, [])
+  }
+})
+
 test('room becomes expired after it is empty for the configured interval', async () => {
   const server = await startServer({ emptyRoomTtlMs: 60 })
   const clients: Client[] = []

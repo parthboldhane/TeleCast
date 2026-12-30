@@ -13,6 +13,19 @@ export type RoomSnapshot = {
   participants: RoomParticipant[]
   playback: PlaybackState
   activePanel: 'room' | 'youtube'
+  screenShare: ScreenShareState | null
+}
+
+export type ScreenShareState = {
+  sharerId: string
+  startedAt: number
+}
+
+export type ScreenShareSignalMessage = {
+  roomId: string
+  signalId: string
+  fromParticipantId: string
+  signal: RTCSessionDescriptionInit | RTCIceCandidateInit
 }
 
 export type PlaybackState = {
@@ -42,6 +55,9 @@ export type RoomErrorCode =
   | 'room-full'
   | 'invalid-video-url'
   | 'invalid-playback-command'
+  | 'invalid-screen-share-signal'
+  | 'screen-share-active'
+  | 'screen-share-inactive'
   | 'not-room-member'
   | 'already-in-room'
   | 'participant-already-connected'

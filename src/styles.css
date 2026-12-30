@@ -129,6 +129,9 @@ h1, h2, p { margin-top: 0; }
 .watch-launch-card p { margin: 0 0 17px; color: #8b96ad; font-size: 12px; }
 .watch-launch-card .primary-button { width: auto; min-height: 42px; padding: 0 16px; }
 .watch-launch-card .room-error { margin: 0 0 12px; }
+.watch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.watch-actions > .screen-share-panel, .watch-actions > .screen-share-error { flex: 1 0 100%; }
+.watch-open-pill { color: #95a5c9; font-size: 11px; }
 .room-panel h2 { font: 600 19px Manrope, sans-serif; letter-spacing: -.5px; margin: 8px 0 7px; }
 .invite-panel > .panel-description { margin-bottom: 21px; }
 .invite-code-row { display: flex; justify-content: space-between; align-items: center; border: 1px solid rgba(139, 160, 240, .16); border-radius: 10px; background: rgba(88, 109, 185, .08); padding: 13px 14px; }
@@ -195,6 +198,19 @@ h1, h2, p { margin-top: 0; }
 .playback-seek { min-width: 0; width: 100%; accent-color: #91aaff; cursor: pointer; }
 .playback-seek:disabled { cursor: not-allowed; }
 .volume-note { margin: 10px 0 0; color: #727e96; font-size: 10px; }
+.screen-share-root { display: contents; }
+.screen-share-action { display: inline-flex; }
+.screen-share-error { flex: 1 0 100%; margin: 10px 0 0; color: #e399a2; font-size: 11px; line-height: 1.5; }
+.screen-share-panel { width: 100%; margin-top: 19px; padding: 20px; border: 1px solid rgba(164, 179, 226, .12); border-radius: 12px; background: linear-gradient(142deg, rgba(18, 25, 41, .94), rgba(9, 14, 25, .96)); }
+.screen-share-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
+.screen-share-heading h2 { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; font: 600 17px Manrope, sans-serif; }
+.screen-share-video-frame { position: relative; display: grid; min-height: 170px; max-height: 70vh; overflow: hidden; place-items: center; border-radius: 8px; background: #03050a; }
+.screen-share-video-frame:fullscreen { width: 100vw; height: 100vh; max-height: none; border-radius: 0; background: #03050a; }
+.screen-share-video { display: block; width: 100%; max-height: 70vh; object-fit: contain; background: #03050a; }
+.screen-share-video-frame:fullscreen .screen-share-video { width: 100%; height: 100%; max-height: none; }
+.screen-share-wait { position: absolute; margin: 0; padding: 14px; color: #9aa5bd; font-size: 12px; pointer-events: none; }
+.screen-share-note { margin: 10px 0 0; color: #7d89a2; font-size: 10px; line-height: 1.5; }
+.screen-share-panel > .secondary-button { margin-top: 10px; }
 .spin { animation: spin 1.1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .youtube-panel :focus-visible { outline: 2px solid #91aaff; outline-offset: 3px; }

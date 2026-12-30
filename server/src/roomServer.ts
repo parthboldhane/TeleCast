@@ -16,6 +16,7 @@ const HISTORY_TTL_MS = 60 * 60 * 1000
 const JOIN_ATTEMPT_WINDOW_MS = 60 * 1000
 const MAX_JOIN_ATTEMPTS_PER_SOCKET = 12
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+type IceServerConfig = { urls: string[]; username?: string; credential?: string }
 
 export type Participant = {
   id: string
@@ -32,6 +33,12 @@ export type RoomSnapshot = {
   participants: Participant[]
   playback: PlaybackState
   activePanel: 'room' | 'youtube'
+  screenShare: ScreenShareState | null
+}
+
+export type ScreenShareState = {
+  sharerId: string
+  startedAt: number
 }
 
 export type PlaybackState = {
@@ -61,6 +68,9 @@ export type RoomErrorCode =
   | 'room-full'
   | 'invalid-video-url'
   | 'invalid-playback-command'
+  | 'invalid-screen-share-signal'
+  | 'screen-share-active'
+  | 'screen-share-inactive'
   | 'not-room-member'
   | 'already-in-room'
   | 'participant-already-connected'
@@ -91,6 +101,7 @@ type ServerRoom = {
   emptySince: number | null
   playback: PlaybackState
   activePanel: 'room' | 'youtube'
+  screenShare: ScreenShareState | null
   emptyTimer?: NodeJS.Timeout
 }
 
@@ -111,6 +122,27 @@ function positiveInteger(value: string | undefined, fallback: number): number {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
+}
+
+function isRtcSignal(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  if (value.type === 'offer' || value.type === 'answer') {
+    return typeof value.sdp === 'string' && value.sdp.length > 0 && value.sdp.length <= 10_000
+  }
+  if (typeof value.candidate !== 'string' || value.candidate.length > 4_096) return false
+  if (value.sdpMid !== undefined && value.sdpMid !== null && (typeof value.sdpMid !== 'string' || value.sdpMid.length > 256)) return false
+  if (value.sdpMLineIndex !== undefined && value.sdpMLineIndex !== null && (!Number.isInteger(value.sdpMLineIndex) || Number(value.sdpMLineIndex) < 0)) return false
+  if (value.usernameFragment !== undefined && value.usernameFragment !== null && (typeof value.usernameFragment !== 'string' || value.usernameFragment.length > 256)) return false
+  return true
+}
+
+function getIceServers(): IceServerConfig[] {
+  const servers: IceServerConfig[] = [{ urls: ['stun:stun.l.google.com:19302'] }]
+  const urls = (process.env.TURN_URLS ?? '').split(',').map((url) => url.trim()).filter(Boolean)
+  const username = process.env.TURN_USERNAME?.trim()
+  const credential = process.env.TURN_CREDENTIAL?.trim()
+  if (urls.length > 0 && username && credential) servers.push({ urls, username, credential })
+  return servers
 }
 
 function parseIdentity(value: unknown): { participantId: string; nickname: string } | null {
@@ -158,6 +190,7 @@ function snapshot(room: ServerRoom): RoomSnapshot {
     createdAt: room.createdAt,
     playback: playbackSnapshot(room.playback),
     activePanel: room.activePanel,
+    screenShare: room.screenShare,
     participants: [...room.participants.values()].map((participant) => ({
       id: participant.id,
       nickname: participant.nickname,
@@ -272,6 +305,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
 
   function removeParticipant(room: ServerRoom, participant: ServerParticipant) {
     clearParticipantTimer(participant)
+    if (room.screenShare?.sharerId === participant.id) room.screenShare = null
     room.participants.delete(participant.id)
     emitNotice(room, 'left', participant.nickname)
     emitState(room)
@@ -329,6 +363,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
         emptySince: null,
         playback: { videoId: null, playing: false, position: 0, updatedAt: Date.now(), serverNow: Date.now(), version: 0 },
         activePanel: 'room',
+        screenShare: null,
       }
       const participant: ServerParticipant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true }
       room.participants.set(participant.id, participant)
@@ -446,6 +481,67 @@ export function createRoomServer(options: RoomServerOptions = {}) {
       ack?.(success({ activePanel: 'youtube' }))
     })
 
+    socket.on('screen-share:start', (input: unknown, ack?: Ack<{ sharing: ScreenShareState }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      const room = roomResult.data
+      const participantId = socket.data.participantId as string
+      if (room.screenShare && room.screenShare.sharerId !== participantId) {
+        return ack?.(failure('screen-share-active', 'Someone is already sharing their screen.'))
+      }
+      if (room.screenShare) return ack?.(success({ sharing: room.screenShare }))
+
+      const now = Date.now()
+      room.screenShare = { sharerId: participantId, startedAt: now }
+      if (room.playback.videoId && room.playback.playing) {
+        const current = playbackSnapshot(room.playback, now)
+        room.playback = { ...current, playing: false, updatedAt: now, serverNow: now, version: current.version + 1 }
+        io.to(room.id).emit('playback:state', { roomId: room.id, playback: playbackSnapshot(room.playback, now) })
+      }
+      emitState(room)
+      ack?.(success({ sharing: room.screenShare }))
+    })
+
+    socket.on('screen-share:stop', (input: unknown, ack?: Ack<{ stopped: boolean }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      const room = roomResult.data
+      if (!room.screenShare) return ack?.(success({ stopped: false }))
+      room.screenShare = null
+      emitState(room)
+      ack?.(success({ stopped: true }))
+    })
+
+    socket.on('screen-share:ice-config', (input: unknown, ack?: Ack<{ iceServers: IceServerConfig[] }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      ack?.(success({ iceServers: getIceServers() }))
+    })
+
+    socket.on('screen-share:signal', (input: unknown, ack?: Ack<{ sent: true }>) => {
+      const roomResult = findPlaybackRoom(socket, input)
+      if (!roomResult.ok) return ack?.(roomResult)
+      if (!isRecord(input) || typeof input.targetParticipantId !== 'string' || !UUID_PATTERN.test(input.targetParticipantId) || typeof input.signalId !== 'string' || !UUID_PATTERN.test(input.signalId) || !isRtcSignal(input.signal)) {
+        return ack?.(failure('invalid-screen-share-signal', 'The WebRTC signal was invalid.'))
+      }
+      const room = roomResult.data
+      if (!room.screenShare) return ack?.(failure('screen-share-inactive', 'Screen sharing is not active.'))
+      const fromParticipantId = socket.data.participantId as string
+      const targetParticipantId = input.targetParticipantId.toLowerCase()
+      if (targetParticipantId === fromParticipantId || (fromParticipantId !== room.screenShare.sharerId && targetParticipantId !== room.screenShare.sharerId)) {
+        return ack?.(failure('invalid-screen-share-signal', 'Signals can only be sent between the sharer and another room member.'))
+      }
+      const target = room.participants.get(targetParticipantId)
+      if (!target?.connected || !target.socketId) return ack?.(failure('not-room-member', 'The other participant is not connected.'))
+      io.to(target.socketId).emit('screen-share:signal', {
+        roomId: room.id,
+        signalId: input.signalId,
+        fromParticipantId,
+        signal: input.signal,
+      })
+      ack?.(success({ sent: true }))
+    })
+
     socket.on('playback:command', (input: unknown, ack?: Ack<{ playback: PlaybackState }>) => {
       const roomResult = findPlaybackRoom(socket, input)
       if (!roomResult.ok) return ack?.(roomResult)
@@ -484,6 +580,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
       const room = roomsById.get(roomId)
       const participant = room?.participants.get(participantId)
       if (!room || !participant || participant.socketId !== socket.id) return
+      if (room.screenShare?.sharerId === participant.id) room.screenShare = null
       participant.connected = false
       participant.socketId = null
       participant.disconnectTimer = setTimeout(() => {
