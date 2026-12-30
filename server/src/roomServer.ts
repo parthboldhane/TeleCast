@@ -1,0 +1,396 @@
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createServer as createHttpServer } from 'node:http'
+import cors from 'cors'
+import express from 'express'
+import { Server } from 'socket.io'
+import type { Socket } from 'socket.io'
+
+const NICKNAME_MAX_LENGTH = 32
+const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const ROOM_CODE_LENGTH = 8
+const DEFAULT_ROOM_CAPACITY = 2
+const DEFAULT_EMPTY_ROOM_TTL_MS = 30 * 60 * 1000
+const DEFAULT_RECONNECT_GRACE_MS = 15 * 1000
+const HISTORY_TTL_MS = 60 * 60 * 1000
+const JOIN_ATTEMPT_WINDOW_MS = 60 * 1000
+const MAX_JOIN_ATTEMPTS_PER_SOCKET = 12
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+export type Participant = {
+  id: string
+  nickname: string
+  isHost: boolean
+  connected: boolean
+}
+
+export type RoomSnapshot = {
+  id: string
+  code: string
+  capacity: number
+  createdAt: number
+  participants: Participant[]
+}
+
+export type RoomNotice = {
+  id: string
+  kind: 'joined' | 'left' | 'reconnected'
+  nickname: string
+  createdAt: number
+}
+
+export type RoomErrorCode =
+  | 'invalid-nickname'
+  | 'invalid-participant-id'
+  | 'invalid-room-code'
+  | 'invalid-room-id'
+  | 'room-invalid'
+  | 'room-expired'
+  | 'room-closed'
+  | 'room-full'
+  | 'already-in-room'
+  | 'participant-already-connected'
+  | 'not-host'
+  | 'too-many-attempts'
+  | 'server-error'
+
+export type RoomResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: { code: RoomErrorCode; message: string } }
+
+type ServerParticipant = {
+  id: string
+  nickname: string
+  socketId: string | null
+  connected: boolean
+  disconnectTimer?: NodeJS.Timeout
+}
+
+type ServerRoom = {
+  id: string
+  code: string
+  hostParticipantId: string
+  hostTokenHash: Buffer
+  capacity: number
+  createdAt: number
+  participants: Map<string, ServerParticipant>
+  emptySince: number | null
+  emptyTimer?: NodeJS.Timeout
+}
+
+type RoomHistoryStatus = 'closed' | 'expired'
+type Ack<T> = (result: RoomResult<T>) => void
+
+export type RoomServerOptions = {
+  allowedOrigins?: string[]
+  capacity?: number
+  emptyRoomTtlMs?: number
+  reconnectGraceMs?: number
+}
+
+function positiveInteger(value: string | undefined, fallback: number): number {
+  const parsed = Number(value)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function parseIdentity(value: unknown): { participantId: string; nickname: string } | null {
+  if (!isRecord(value) || typeof value.participantId !== 'string' || typeof value.nickname !== 'string') return null
+  const participantId = value.participantId
+  const nickname = value.nickname.trim()
+  if (!UUID_PATTERN.test(participantId)) return null
+  if (!nickname || nickname.length > NICKNAME_MAX_LENGTH || /\p{Cc}/u.test(nickname)) return null
+  return { participantId: participantId.toLowerCase(), nickname }
+}
+
+function identityErrorCode(value: unknown): 'invalid-nickname' | 'invalid-participant-id' {
+  return isRecord(value) && typeof value.participantId === 'string' && UUID_PATTERN.test(value.participantId)
+    ? 'invalid-nickname'
+    : 'invalid-participant-id'
+}
+
+function failure<T>(code: RoomErrorCode, message: string): RoomResult<T> {
+  return { ok: false, error: { code, message } }
+}
+
+function success<T>(data: T): RoomResult<T> {
+  return { ok: true, data }
+}
+
+function makeRoomCode(): string {
+  const bytes = randomBytes(ROOM_CODE_LENGTH)
+  return Array.from(bytes, (byte) => ROOM_CODE_ALPHABET[byte % ROOM_CODE_ALPHABET.length]).join('')
+}
+
+function hashHostToken(token: string): Buffer {
+  return createHash('sha256').update(token).digest()
+}
+
+function tokenMatches(room: ServerRoom, candidate: string): boolean {
+  const digest = hashHostToken(candidate)
+  return digest.length === room.hostTokenHash.length && timingSafeEqual(digest, room.hostTokenHash)
+}
+
+function snapshot(room: ServerRoom): RoomSnapshot {
+  return {
+    id: room.id,
+    code: room.code,
+    capacity: room.capacity,
+    createdAt: room.createdAt,
+    participants: [...room.participants.values()].map((participant) => ({
+      id: participant.id,
+      nickname: participant.nickname,
+      isHost: participant.id === room.hostParticipantId,
+      connected: participant.connected,
+    })),
+  }
+}
+
+export function createRoomServer(options: RoomServerOptions = {}) {
+  const allowedOrigins = new Set(
+    options.allowedOrigins ?? (process.env.CORS_ORIGINS ?? 'http://localhost:5173').split(',').map((origin) => origin.trim()).filter(Boolean),
+  )
+  const capacity = options.capacity ?? positiveInteger(process.env.ROOM_CAPACITY, DEFAULT_ROOM_CAPACITY)
+  const emptyRoomTtlMs = options.emptyRoomTtlMs ?? positiveInteger(process.env.ROOM_EMPTY_TTL_MS, DEFAULT_EMPTY_ROOM_TTL_MS)
+  const reconnectGraceMs = options.reconnectGraceMs ?? positiveInteger(process.env.ROOM_RECONNECT_GRACE_MS, DEFAULT_RECONNECT_GRACE_MS)
+  const app = express()
+  app.disable('x-powered-by')
+  app.use(express.json({ limit: '8kb' }))
+  app.use(cors({ origin: (origin, callback) => callback(null, !origin || allowedOrigins.has(origin)) }))
+  app.get('/health', (_request, response) => response.json({ status: 'ok' }))
+
+  const httpServer = createHttpServer(app)
+  const io = new Server(httpServer, {
+    maxHttpBufferSize: 16 * 1024,
+    cors: { origin: [...allowedOrigins], methods: ['GET', 'POST'], credentials: false },
+    allowRequest: (request, callback) => {
+      const origin = request.headers.origin
+      callback(null, typeof origin === 'string' && allowedOrigins.has(origin))
+    },
+  })
+  const roomsById = new Map<string, ServerRoom>()
+  const roomsByCode = new Map<string, ServerRoom>()
+  const roomHistory = new Map<string, { status: RoomHistoryStatus; expiresAt: number }>()
+  const joinAttempts = new Map<string, { startedAt: number; count: number }>()
+
+  function cleanHistory(now = Date.now()) {
+    for (const [key, entry] of roomHistory) if (entry.expiresAt <= now) roomHistory.delete(key)
+  }
+
+  function addHistory(room: ServerRoom, status: RoomHistoryStatus) {
+    const entry = { status, expiresAt: Date.now() + HISTORY_TTL_MS }
+    roomHistory.set(room.id, entry)
+    roomHistory.set(room.code, entry)
+  }
+
+  function getHistoryError(key: string): RoomResult<never> | null {
+    cleanHistory()
+    const history = roomHistory.get(key)
+    if (!history) return null
+    return history.status === 'closed'
+      ? failure('room-closed', 'This room has been closed by its host.')
+      : failure('room-expired', 'This room has expired because it was empty.')
+  }
+
+  function emitState(room: ServerRoom) {
+    io.to(room.id).emit('room:state', snapshot(room))
+  }
+
+  function emitNotice(room: ServerRoom, kind: RoomNotice['kind'], nickname: string) {
+    const notice: RoomNotice = { id: randomUUID(), kind, nickname, createdAt: Date.now() }
+    io.to(room.id).emit('room:notice', notice)
+  }
+
+  function clearParticipantTimer(participant: ServerParticipant) {
+    if (participant.disconnectTimer) clearTimeout(participant.disconnectTimer)
+    participant.disconnectTimer = undefined
+  }
+
+  function removeRoom(room: ServerRoom, status: RoomHistoryStatus) {
+    if (room.emptyTimer) clearTimeout(room.emptyTimer)
+    for (const participant of room.participants.values()) clearParticipantTimer(participant)
+    addHistory(room, status)
+    roomsById.delete(room.id)
+    roomsByCode.delete(room.code)
+  }
+
+  function expireRoom(room: ServerRoom) {
+    if (!roomsById.has(room.id)) return
+    io.to(room.id).emit('room:closed', { code: room.code, reason: 'expired' as const })
+    removeRoom(room, 'expired')
+  }
+
+  function scheduleEmptyExpiry(room: ServerRoom) {
+    if (room.participants.size !== 0) return
+    room.emptySince = Date.now()
+    room.emptyTimer = setTimeout(() => expireRoom(room), emptyRoomTtlMs)
+    room.emptyTimer.unref()
+  }
+
+  function findRoomByCode(code: string): RoomResult<ServerRoom> {
+    cleanHistory()
+    const room = roomsByCode.get(code)
+    if (!room) {
+      return getHistoryError(code) ?? failure('room-invalid', 'We could not find an active room with that code.')
+    }
+    if (room.emptySince !== null && Date.now() - room.emptySince >= emptyRoomTtlMs) {
+      expireRoom(room)
+      return failure('room-expired', 'This room has expired because it was empty.')
+    }
+    return success(room)
+  }
+
+  function removeParticipant(room: ServerRoom, participant: ServerParticipant) {
+    clearParticipantTimer(participant)
+    room.participants.delete(participant.id)
+    emitNotice(room, 'left', participant.nickname)
+    emitState(room)
+    if (room.participants.size === 0) scheduleEmptyExpiry(room)
+  }
+
+  function canAttemptJoin(socket: Socket): boolean {
+    const now = Date.now()
+    const current = joinAttempts.get(socket.id)
+    if (!current || now - current.startedAt >= JOIN_ATTEMPT_WINDOW_MS) {
+      joinAttempts.set(socket.id, { startedAt: now, count: 1 })
+      return true
+    }
+    if (current.count >= MAX_JOIN_ATTEMPTS_PER_SOCKET) return false
+    current.count += 1
+    return true
+  }
+
+  io.on('connection', (socket) => {
+    socket.on('room:create', (input: unknown, ack?: Ack<{ room: RoomSnapshot; hostToken: string }>) => {
+      const identity = parseIdentity(input)
+      if (!identity) {
+        const code = identityErrorCode(input)
+        return ack?.(failure(code, code === 'invalid-nickname' ? 'Enter a valid nickname up to 32 characters long.' : 'A valid participant ID is required.'))
+      }
+      if (socket.data.roomId) return ack?.(failure('already-in-room', 'Leave your current room before creating another.'))
+
+      let code = makeRoomCode()
+      cleanHistory()
+      while (roomsByCode.has(code) || roomHistory.has(code)) code = makeRoomCode()
+      const hostToken = randomBytes(32).toString('base64url')
+      const room: ServerRoom = {
+        id: randomUUID(),
+        code,
+        hostParticipantId: identity.participantId,
+        hostTokenHash: hashHostToken(hostToken),
+        capacity,
+        createdAt: Date.now(),
+        participants: new Map(),
+        emptySince: null,
+      }
+      const participant: ServerParticipant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true }
+      room.participants.set(participant.id, participant)
+      roomsById.set(room.id, room)
+      roomsByCode.set(room.code, room)
+      socket.join(room.id)
+      socket.data.roomId = room.id
+      socket.data.participantId = participant.id
+      ack?.(success({ room: snapshot(room), hostToken }))
+      emitNotice(room, 'joined', participant.nickname)
+      emitState(room)
+    })
+
+    socket.on('room:join', (input: unknown, ack?: Ack<{ room: RoomSnapshot }>) => {
+      if (!canAttemptJoin(socket)) return ack?.(failure('too-many-attempts', 'Too many room-code attempts. Wait a minute and try again.'))
+      if (!isRecord(input) || typeof input.roomCode !== 'string') return ack?.(failure('invalid-room-code', 'Enter a valid room code.'))
+      const code = input.roomCode.trim().toUpperCase()
+      if (!/^[A-HJ-NP-Z2-9]{8}$/.test(code)) return ack?.(failure('invalid-room-code', 'Room codes are 8 letters or numbers.'))
+      const identity = parseIdentity(input)
+      if (!identity) {
+        const code = identityErrorCode(input)
+        return ack?.(failure(code, code === 'invalid-nickname' ? 'Enter a valid nickname up to 32 characters long.' : 'A valid participant ID is required.'))
+      }
+      const result = findRoomByCode(code)
+      if (!result.ok) return ack?.(result)
+      const room = result.data
+      if (socket.data.roomId && socket.data.roomId !== room.id) return ack?.(failure('already-in-room', 'Leave your current room before joining another.'))
+
+      const existingParticipant = room.participants.get(identity.participantId)
+      const reconnecting = existingParticipant !== undefined && !existingParticipant.connected
+      if (existingParticipant?.connected && existingParticipant.socketId !== socket.id) {
+        return ack?.(failure('participant-already-connected', 'This participant is already connected in another tab.'))
+      }
+      if (!existingParticipant && room.participants.size >= room.capacity) return ack?.(failure('room-full', 'This room is full.'))
+      if (room.emptyTimer) clearTimeout(room.emptyTimer)
+      room.emptyTimer = undefined
+      room.emptySince = null
+      let participant: ServerParticipant
+      if (existingParticipant) {
+        clearParticipantTimer(existingParticipant)
+        existingParticipant.nickname = identity.nickname
+        existingParticipant.socketId = socket.id
+        existingParticipant.connected = true
+        participant = existingParticipant
+      } else {
+        participant = { id: identity.participantId, nickname: identity.nickname, socketId: socket.id, connected: true }
+        room.participants.set(participant.id, participant)
+      }
+      socket.join(room.id)
+      socket.data.roomId = room.id
+      socket.data.participantId = participant.id
+      ack?.(success({ room: snapshot(room) }))
+      emitNotice(room, reconnecting ? 'reconnected' : 'joined', participant.nickname)
+      emitState(room)
+    })
+
+    socket.on('room:leave', (input: unknown, ack?: Ack<{ left: true }>) => {
+      if (!isRecord(input) || typeof input.roomId !== 'string' || !UUID_PATTERN.test(input.roomId) || typeof input.participantId !== 'string' || !UUID_PATTERN.test(input.participantId)) {
+        return ack?.(failure('room-invalid', 'Room details are missing.'))
+      }
+      const room = roomsById.get(input.roomId)
+      const participant = room?.participants.get(input.participantId)
+      if (!room || !participant || participant.socketId !== socket.id) {
+        socket.data.roomId = undefined
+        socket.data.participantId = undefined
+        return ack?.(success({ left: true }))
+      }
+      removeParticipant(room, participant)
+      void socket.leave(room.id)
+      socket.data.roomId = undefined
+      socket.data.participantId = undefined
+      ack?.(success({ left: true }))
+    })
+
+    socket.on('room:close', (input: unknown, ack?: Ack<{ closed: true }>) => {
+      if (!isRecord(input) || typeof input.roomId !== 'string' || !UUID_PATTERN.test(input.roomId) || typeof input.participantId !== 'string' || !UUID_PATTERN.test(input.participantId) || typeof input.hostToken !== 'string' || input.hostToken.length < 32 || input.hostToken.length > 128) {
+        return ack?.(failure('not-host', 'Only the room creator can close this room.'))
+      }
+      const room = roomsById.get(input.roomId)
+      if (!room) return ack?.(getHistoryError(input.roomId) ?? failure('room-invalid', 'This room is no longer available.'))
+      if (input.participantId !== room.hostParticipantId || !tokenMatches(room, input.hostToken)) {
+        return ack?.(failure('not-host', 'Only the room creator can close this room.'))
+      }
+      io.to(room.id).emit('room:closed', { code: room.code, reason: 'closed' as const })
+      removeRoom(room, 'closed')
+      ack?.(success({ closed: true }))
+    })
+
+    socket.on('disconnect', () => {
+      joinAttempts.delete(socket.id)
+      const roomId = socket.data.roomId as string | undefined
+      const participantId = socket.data.participantId as string | undefined
+      if (!roomId || !participantId) return
+      const room = roomsById.get(roomId)
+      const participant = room?.participants.get(participantId)
+      if (!room || !participant || participant.socketId !== socket.id) return
+      participant.connected = false
+      participant.socketId = null
+      participant.disconnectTimer = setTimeout(() => {
+        if (roomsById.get(room.id) === room && room.participants.get(participant.id) === participant && !participant.connected) {
+          removeParticipant(room, participant)
+        }
+      }, reconnectGraceMs)
+      participant.disconnectTimer.unref()
+      emitState(room)
+    })
+  })
+
+  return { app, httpServer, io }
+}

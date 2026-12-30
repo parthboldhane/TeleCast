@@ -4,22 +4,24 @@ type FeatureCardProps = {
   title: string
   description: string
   kind: 'create' | 'join'
+  disabled?: boolean
+  onClick: () => void
 }
 
-export function FeatureCard({ title, description, kind }: FeatureCardProps) {
+export function FeatureCard({ title, description, kind, disabled = false, onClick }: FeatureCardProps) {
   const Icon = kind === 'create' ? Plus : UsersRound
   return (
-    <article className="feature-card" aria-label={`${title}, coming soon`}>
+    <button className="feature-card" type="button" onClick={onClick} disabled={disabled}>
       <div className="feature-topline">
         <span className={`feature-icon ${kind}`}><Icon size={21} strokeWidth={1.8} /></span>
-        <span className="coming-soon">Coming next</span>
+        <span className="feature-action">{kind === 'create' ? 'Start a room' : 'Enter a code'}</span>
       </div>
-      <h2>{title}</h2>
-      <p>{description}</p>
+      <span className="feature-card-title">{title}</span>
+      <span className="feature-card-description">{description}</span>
       <div className="feature-bottom">
-        <span>Stay tuned</span>
+        <span>{disabled ? 'Please wait…' : 'Ready when you are'}</span>
         <ArrowUpRight size={17} aria-hidden="true" />
       </div>
-    </article>
+    </button>
   )
 }

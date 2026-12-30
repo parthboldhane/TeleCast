@@ -1,10 +1,22 @@
+import { useState } from 'react'
 import { ArrowUpRight, Clapperboard, Pencil, Sparkles } from 'lucide-react'
 import { Brand } from '../components/Brand'
 import { FeatureCard } from '../components/FeatureCard'
+import { JoinRoomDialog } from '../components/JoinRoomDialog'
 
-type HomePageProps = { nickname: string; onEditNickname: () => void }
+type HomePageProps = {
+  nickname: string
+  busy: boolean
+  error: string
+  onEditNickname: () => void
+  onCreateRoom: () => void
+  onJoinRoom: (code: string) => Promise<boolean>
+  onClearError: () => void
+}
 
-export function HomePage({ nickname, onEditNickname }: HomePageProps) {
+export function HomePage({ nickname, busy, error, onEditNickname, onCreateRoom, onJoinRoom, onClearError }: HomePageProps) {
+  const [joinDialogOpen, setJoinDialogOpen] = useState(false)
+
   return (
     <main className="home-shell">
       <header className="home-header">
@@ -27,12 +39,14 @@ export function HomePage({ nickname, onEditNickname }: HomePageProps) {
           <div><span className="panel-kicker">MAKE IT A MOVIE NIGHT</span><h2>Get everyone together</h2></div>
           <div className="next-up"><Sparkles size={15} /> Your next favorite ritual</div>
         </div>
+        {error && <div className="home-error" role="alert"><span>{error}</span><button type="button" onClick={onClearError}>Dismiss</button></div>}
         <div className="feature-grid">
-          <FeatureCard kind="create" title="Create a room" description="Start a watch party and bring your favorite people along." />
-          <FeatureCard kind="join" title="Join a room" description="Have an invite? There’ll soon be a seat waiting for you." />
+          <FeatureCard kind="create" title="Create a room" description="Start a watch party and bring your favorite people along." disabled={busy} onClick={onCreateRoom} />
+          <FeatureCard kind="join" title="Join a room" description="Have an invite code? We’ll find your friend’s room." disabled={busy} onClick={() => { onClearError(); setJoinDialogOpen(true) }} />
         </div>
-        <p className="coming-note"><ArrowUpRight size={15} /> Watch parties are on their way. We’re getting the popcorn ready.</p>
+        <p className="coming-note"><ArrowUpRight size={15} /> Room codes keep your movie night between friends.</p>
       </section>
+      <JoinRoomDialog open={joinDialogOpen} busy={busy} error={error} onClose={() => setJoinDialogOpen(false)} onJoin={onJoinRoom} />
       <footer className="home-footer"><Brand compact /><span>Turning Distance into Togetherness.</span><span>© 2026 TELECAST</span></footer>
     </main>
   )

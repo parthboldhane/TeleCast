@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, Clapperboard, ShieldCheck } from 'lucide-react'
 import { Brand } from '../components/Brand'
+import { NICKNAME_MAX_LENGTH } from '../hooks/useNickname'
 
 type WelcomePageProps = {
   initialNickname: string
@@ -46,7 +47,7 @@ export function WelcomePage({ initialNickname, isEditing = false, onCancel, onCo
               type="text"
               autoComplete="nickname"
               autoFocus
-              maxLength={32}
+      maxLength={NICKNAME_MAX_LENGTH}
               placeholder="e.g. Alex"
               value={nickname}
               aria-invalid={Boolean(error)}

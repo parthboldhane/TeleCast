@@ -1,0 +1,248 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { io, type Socket } from 'socket.io-client'
+import type { RoomNotice, RoomResult, RoomSnapshot } from '../types/rooms'
+
+const SERVER_URL = import.meta.env.VITE_SERVER_URL ?? 'http://localhost:3001'
+const HOST_TOKEN_PREFIX = 'telecast.hostToken.'
+const ACK_TIMEOUT_MS = 8_000
+
+type ConnectionState = 'offline' | 'connected' | 'reconnecting'
+type Identity = { nickname: string; participantId: string }
+type CreateRoomData = { room: RoomSnapshot; hostToken: string }
+type JoinRoomData = { room: RoomSnapshot }
+
+function isRoomResult<T>(value: unknown): value is RoomResult<T> {
+  if (typeof value !== 'object' || value === null || !('ok' in value)) return false
+  if (value.ok === true) return 'data' in value
+  return value.ok === false && 'error' in value
+}
+
+function hostTokenKey(roomCode: string) {
+  return `${HOST_TOKEN_PREFIX}${roomCode}`
+}
+
+function forgetRoomCodeInUrl() {
+  const url = new URL(window.location.href)
+  url.searchParams.delete('room')
+  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
+export function useRoomSession(nickname: string | null, participantId: string) {
+  const [room, setRoom] = useState<RoomSnapshot | null>(null)
+  const [notices, setNotices] = useState<RoomNotice[]>([])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [connectionState, setConnectionState] = useState<ConnectionState>('offline')
+  const socketRef = useRef<Socket | null>(null)
+  const roomRef = useRef<RoomSnapshot | null>(null)
+  const activeCodeRef = useRef<string | null>(null)
+  const identityRef = useRef<Identity | null>(null)
+  const hostTokenRef = useRef<string | null>(null)
+  identityRef.current = nickname ? { nickname, participantId } : null
+
+  const updateRoom = useCallback((nextRoom: RoomSnapshot | null) => {
+    roomRef.current = nextRoom
+    setRoom(nextRoom)
+  }, [])
+
+  const emitRequest = useCallback(async <T,>(socket: Socket, event: string, payload: unknown): Promise<RoomResult<T>> => {
+    if (!socket.connected) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          socket.off('connect', onConnect)
+          socket.off('connect_error', onError)
+          reject(new Error('The room server did not respond. Try again.'))
+        }, ACK_TIMEOUT_MS)
+        const onConnect = () => {
+          window.clearTimeout(timer)
+          socket.off('connect_error', onError)
+          resolve()
+        }
+        const onError = () => {
+          window.clearTimeout(timer)
+          socket.off('connect', onConnect)
+          reject(new Error('Could not connect to the room server. Check that it is running.'))
+        }
+        socket.once('connect', onConnect)
+        socket.once('connect_error', onError)
+        socket.connect()
+      })
+    }
+    const response: unknown = await socket.timeout(ACK_TIMEOUT_MS).emitWithAck(event, payload)
+    if (!isRoomResult<T>(response)) throw new Error('The room server returned an invalid response.')
+    return response
+  }, [])
+
+  const rejoinActiveRoom = useCallback(async (socket: Socket) => {
+    const roomCode = activeCodeRef.current
+    const identity = identityRef.current
+    if (!roomCode || !identity || !socket.connected) return
+    try {
+      const result = await emitRequest<JoinRoomData>(socket, 'room:join', { ...identity, roomCode })
+      if (!result.ok) {
+        activeCodeRef.current = null
+        hostTokenRef.current = null
+        updateRoom(null)
+        setError(result.error.message)
+        forgetRoomCodeInUrl()
+        return
+      }
+      updateRoom(result.data.room)
+    } catch {
+      setError('The connection dropped. Reconnecting to your room…')
+    }
+  }, [emitRequest, updateRoom])
+
+  const getSocket = useCallback(() => {
+    if (socketRef.current) return socketRef.current
+    const socket = io(SERVER_URL, { autoConnect: false, reconnection: true, reconnectionAttempts: 8, timeout: ACK_TIMEOUT_MS })
+    socket.on('connect', () => {
+      setConnectionState('connected')
+      if (activeCodeRef.current) void rejoinActiveRoom(socket)
+    })
+    socket.on('disconnect', () => {
+      setConnectionState(activeCodeRef.current ? 'reconnecting' : 'offline')
+    })
+    socket.on('connect_error', () => {
+      setConnectionState('reconnecting')
+    })
+    socket.on('room:state', (nextRoom: RoomSnapshot) => {
+      if (nextRoom.code === activeCodeRef.current) updateRoom(nextRoom)
+    })
+    socket.on('room:notice', (notice: RoomNotice) => {
+      setNotices((current) => [...current.slice(-49), notice])
+    })
+    socket.on('room:closed', (message: { code: string; reason: 'closed' | 'expired' }) => {
+      if (message.code !== activeCodeRef.current) return
+      activeCodeRef.current = null
+      hostTokenRef.current = null
+      try { window.sessionStorage.removeItem(hostTokenKey(message.code)) } catch { /* storage is optional */ }
+      updateRoom(null)
+      setError(message.reason === 'closed' ? 'The host closed this room.' : 'This room expired after it was empty.')
+      forgetRoomCodeInUrl()
+    })
+    socketRef.current = socket
+    return socket
+  }, [rejoinActiveRoom, updateRoom])
+
+  const createRoom = useCallback(async () => {
+    const identity = identityRef.current
+    if (!identity) {
+      setError('Enter a nickname before creating a room.')
+      return false
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const result = await emitRequest<CreateRoomData>(getSocket(), 'room:create', identity)
+      if (!result.ok) {
+        setError(result.error.message)
+        return false
+      }
+      activeCodeRef.current = result.data.room.code
+      hostTokenRef.current = result.data.hostToken
+      try { window.sessionStorage.setItem(hostTokenKey(result.data.room.code), result.data.hostToken) } catch { /* server still verifies the token */ }
+      setNotices([])
+      updateRoom(result.data.room)
+      return true
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Could not create the room. Try again.')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }, [emitRequest, getSocket, updateRoom])
+
+  const joinRoom = useCallback(async (rawCode: string) => {
+    const identity = identityRef.current
+    const roomCode = rawCode.trim().toUpperCase()
+    if (!identity) {
+      setError('Enter a nickname before joining a room.')
+      return false
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const result = await emitRequest<JoinRoomData>(getSocket(), 'room:join', { ...identity, roomCode })
+      if (!result.ok) {
+        setError(result.error.message)
+        return false
+      }
+      activeCodeRef.current = result.data.room.code
+      hostTokenRef.current = null
+      try { hostTokenRef.current = window.sessionStorage.getItem(hostTokenKey(result.data.room.code)) } catch { /* storage is optional */ }
+      setNotices([])
+      updateRoom(result.data.room)
+      return true
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Could not join the room. Try again.')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }, [emitRequest, getSocket, updateRoom])
+
+  const leaveRoom = useCallback(async () => {
+    const currentRoom = roomRef.current
+    const socket = socketRef.current
+    const currentIdentity = identityRef.current
+    activeCodeRef.current = null
+    if (currentRoom && socket?.connected && currentIdentity) {
+      try {
+        await emitRequest<{ left: true }>(socket, 'room:leave', { roomId: currentRoom.id, participantId: currentIdentity.participantId })
+      } catch { /* the server clears disconnected participants after the reconnect grace period */ }
+    }
+    // Keep the creator's session-only token so they can rejoin and close the room later.
+    hostTokenRef.current = null
+    updateRoom(null)
+    setNotices([])
+    setError('')
+    forgetRoomCodeInUrl()
+  }, [emitRequest, updateRoom])
+
+  const closeRoom = useCallback(async () => {
+    const currentRoom = roomRef.current
+    const currentIdentity = identityRef.current
+    const socket = socketRef.current
+    if (!currentRoom || !currentIdentity || !socket) return false
+    let token = hostTokenRef.current
+    if (!token) {
+      try { token = window.sessionStorage.getItem(hostTokenKey(currentRoom.code)) } catch { token = null }
+    }
+    if (!token) {
+      setError('The host secret is unavailable in this tab. Reopen the room from its invite link or leave it to expire.')
+      return false
+    }
+    setBusy(true)
+    setError('')
+    try {
+      const result = await emitRequest<{ closed: true }>(socket, 'room:close', {
+        roomId: currentRoom.id,
+        participantId: currentIdentity.participantId,
+        hostToken: token,
+      })
+      if (!result.ok) {
+        setError(result.error.message)
+        return false
+      }
+      activeCodeRef.current = null
+      hostTokenRef.current = null
+      try { window.sessionStorage.removeItem(hostTokenKey(currentRoom.code)) } catch { /* storage is optional */ }
+      updateRoom(null)
+      setNotices([])
+      forgetRoomCodeInUrl()
+      return true
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Could not close the room. Try again.')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }, [emitRequest, updateRoom])
+
+  useEffect(() => () => {
+    socketRef.current?.disconnect()
+  }, [])
+
+  return { room, notices, error, busy, connectionState, createRoom, joinRoom, leaveRoom, closeRoom, clearError: () => setError('') }
+}
