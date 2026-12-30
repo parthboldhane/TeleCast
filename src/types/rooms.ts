@@ -25,6 +25,17 @@ export type ChatMessage = {
   createdAt: number
 }
 
+export type ReactionEmoji = '😱' | '👻' | '😨' | '😂' | '❤️' | '😭' | '😮' | '👏' | '🔥'
+
+export type ReactionEvent = {
+  id: string
+  roomId: string
+  senderId: string
+  senderNickname: string
+  emoji: ReactionEmoji
+  createdAt: number
+}
+
 export type ScreenShareState = {
   sharerId: string
   startedAt: number
@@ -67,6 +78,8 @@ export type RoomErrorCode =
   | 'invalid-screen-share-signal'
   | 'invalid-chat-message'
   | 'chat-rate-limited'
+  | 'invalid-reaction'
+  | 'reaction-rate-limited'
   | 'screen-share-active'
   | 'screen-share-inactive'
   | 'not-room-member'

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
-import type { ChatMessage, PlaybackState, RoomNotice, RoomResult, RoomSnapshot, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
+import type { ChatMessage, PlaybackState, ReactionEmoji, ReactionEvent, RoomNotice, RoomResult, RoomSnapshot, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
 import { clearRoomCodeFromUrl } from '../utils/roomLinks'
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL?.trim() || (import.meta.env.DEV ? 'http://localhost:3001' : '')
@@ -47,6 +47,8 @@ export function useRoomSession(nickname: string | null, participantId: string) {
   const [busy, setBusy] = useState(false)
   const [connectionState, setConnectionState] = useState<ConnectionState>('offline')
   const [screenSignals, setScreenSignals] = useState<ScreenShareSignalMessage[]>([])
+  const [reactions, setReactions] = useState<ReactionEvent[]>([])
+  const reactionTimersRef = useRef(new Map<string, number>())
   const socketRef = useRef<Socket | null>(null)
   const roomRef = useRef<RoomSnapshot | null>(null)
   const activeCodeRef = useRef<string | null>(null)
@@ -72,6 +74,33 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     if (!currentRoom || currentRoom.id !== roomId || playback.version < currentRoom.playback.version) return
     updateRoom({ ...currentRoom, playback })
   }, [updateRoom])
+
+  const receiveReaction = useCallback((reaction: ReactionEvent) => {
+    const currentRoom = roomRef.current
+    if (!currentRoom || currentRoom.id !== reaction.roomId || !currentRoom.participants.some((participant) => participant.id === reaction.senderId)) return
+    const previous = reactionTimersRef.current
+    setReactions((current) => {
+      if (current.some((item) => item.id === reaction.id)) return current
+      const next = [...current, reaction]
+      for (const removed of next.slice(0, Math.max(0, next.length - 8))) {
+        const timer = previous.get(removed.id)
+        if (timer !== undefined) window.clearTimeout(timer)
+        previous.delete(removed.id)
+      }
+      return next.slice(-8)
+    })
+    const timer = window.setTimeout(() => {
+      reactionTimersRef.current.delete(reaction.id)
+      setReactions((current) => current.filter((item) => item.id !== reaction.id))
+    }, 3_000)
+    previous.set(reaction.id, timer)
+  }, [])
+
+  const clearReactions = useCallback(() => {
+    for (const timer of reactionTimersRef.current.values()) window.clearTimeout(timer)
+    reactionTimersRef.current.clear()
+    setReactions([])
+  }, [])
 
   const emitRequest = useCallback(async <T,>(socket: Socket, event: string, payload: unknown): Promise<RoomResult<T>> => {
     if (!socket.connected) {
@@ -144,6 +173,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       if (!currentRoom || !currentRoom.participants.some((participant) => participant.id === message.senderId)) return
       updateRoom({ ...currentRoom, messages: mergeMessages(currentRoom.messages, [message]) })
     })
+    socket.on('reaction:show', receiveReaction)
     socket.on('room:notice', (notice: RoomNotice) => {
       setNotices((current) => [...current.slice(-49), notice])
     })
@@ -158,7 +188,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     })
     socketRef.current = socket
     return socket
-  }, [rejoinActiveRoom, updatePlayback, updateRoom])
+  }, [receiveReaction, rejoinActiveRoom, updatePlayback, updateRoom])
 
   const createRoom = useCallback(async () => {
     const identity = identityRef.current
@@ -179,6 +209,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       try { window.sessionStorage.setItem(hostTokenKey(result.data.room.code), result.data.hostToken) } catch { /* server still verifies the token */ }
       setNotices([])
       setScreenSignals([])
+      clearReactions()
       updateRoom(result.data.room)
       return true
     } catch (requestError) {
@@ -187,7 +218,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     } finally {
       setBusy(false)
     }
-  }, [emitRequest, getSocket, updateRoom])
+  }, [clearReactions, emitRequest, getSocket, updateRoom])
 
   const joinRoom = useCallback(async (rawCode: string) => {
     const identity = identityRef.current
@@ -209,6 +240,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       try { hostTokenRef.current = window.sessionStorage.getItem(hostTokenKey(result.data.room.code)) } catch { /* storage is optional */ }
       setNotices([])
       setScreenSignals([])
+      clearReactions()
       updateRoom(result.data.room)
       return true
     } catch (requestError) {
@@ -217,7 +249,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     } finally {
       setBusy(false)
     }
-  }, [emitRequest, getSocket, updateRoom])
+  }, [clearReactions, emitRequest, getSocket, updateRoom])
 
   const leaveRoom = useCallback(async () => {
     const currentRoom = roomRef.current
@@ -234,9 +266,10 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     updateRoom(null)
     setNotices([])
     setScreenSignals([])
+    clearReactions()
     setError('')
     forgetRoomCodeInUrl()
-  }, [emitRequest, updateRoom])
+  }, [clearReactions, emitRequest, updateRoom])
 
   const closeRoom = useCallback(async () => {
     const currentRoom = roomRef.current
@@ -269,6 +302,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
       updateRoom(null)
       setNotices([])
       setScreenSignals([])
+      clearReactions()
       forgetRoomCodeInUrl()
       return true
     } catch (requestError) {
@@ -277,7 +311,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     } finally {
       setBusy(false)
     }
-  }, [emitRequest, updateRoom])
+  }, [clearReactions, emitRequest, updateRoom])
 
   const loadVideo = useCallback(async (url: string): Promise<PlaybackActionResult> => {
     const currentRoom = roomRef.current
@@ -347,6 +381,17 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     }
   }, [emitRequest, getSocket, updateRoom])
 
+  const sendReaction = useCallback(async (emoji: ReactionEmoji): Promise<PlaybackActionResult> => {
+    const currentRoom = roomRef.current
+    if (!currentRoom || !identityRef.current) return { ok: false, message: 'Join a room before reacting.' }
+    try {
+      const result = await emitRequest<{ accepted: true }>(getSocket(), 'reaction:send', { roomId: currentRoom.id, emoji })
+      return result.ok ? { ok: true } : { ok: false, message: result.error.message }
+    } catch (requestError) {
+      return { ok: false, message: requestError instanceof Error ? requestError.message : 'Could not send this reaction.' }
+    }
+  }, [emitRequest, getSocket])
+
   const startScreenShare = useCallback(async (): Promise<ScreenShareActionResult> => {
     const currentRoom = roomRef.current
     const identity = identityRef.current
@@ -414,8 +459,10 @@ export function useRoomSession(nickname: string | null, participantId: string) {
   }, [emitRequest, getSocket])
 
   useEffect(() => () => {
+    for (const timer of reactionTimersRef.current.values()) window.clearTimeout(timer)
+    reactionTimersRef.current.clear()
     socketRef.current?.disconnect()
   }, [])
 
-  return { room, notices, error, busy, connectionState, screenSignals, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, sendChatMessage, openYouTube, startScreenShare, stopScreenShare, getScreenShareIceServers, sendScreenShareSignal, clearError: () => setError('') }
+  return { room, notices, error, busy, connectionState, screenSignals, reactions, createRoom, joinRoom, leaveRoom, closeRoom, loadVideo, sendPlaybackCommand, sendChatMessage, sendReaction, openYouTube, startScreenShare, stopScreenShare, getScreenShareIceServers, sendScreenShareSignal, clearError: () => setError('') }
 }

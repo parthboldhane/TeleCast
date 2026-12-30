@@ -56,11 +56,13 @@ export default function App() {
         connectionState={roomSession.connectionState}
         playback={roomSession.room.playback}
         messages={roomSession.room.messages}
+        reactions={roomSession.reactions}
         activePanel={roomSession.room.activePanel}
         onOpenYouTube={roomSession.openYouTube}
         onLoadVideo={roomSession.loadVideo}
         onPlaybackCommand={roomSession.sendPlaybackCommand}
         onSendChatMessage={roomSession.sendChatMessage}
+        onSendReaction={roomSession.sendReaction}
         screenSignals={roomSession.screenSignals}
         onStartScreenShare={roomSession.startScreenShare}
         onStopScreenShare={roomSession.stopScreenShare}

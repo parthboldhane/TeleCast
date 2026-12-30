@@ -79,6 +79,12 @@ Either room member can start or stop the room's one active screen share. The bro
 
 Screen capture requires a secure browser context (localhost or HTTPS) and is unsupported by many mobile browsers. A STUN server is configured by default; TURN is optional and must be configured through the backend variables above for networks that block direct peer connections. Free Render instances may sleep, and a Render restart clears in-memory rooms and active shares.
 
+## Live reactions
+
+Room members can send the nine live emoji reactions from the room panel. Reaction events are relayed through Socket.IO and are not saved in room state. Reactions float beside the YouTube player or over the screen-share video, including its fullscreen view. The animation and shake effects respect the browser's reduced-motion setting.
+
+The bundled animation files in `src/assets/reactions/` are Noto Animated Emoji by Google, licensed under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/). Source: [Google Fonts Noto Animated Emoji](https://googlefonts.github.io/noto-emoji-animation/). The app includes this attribution in the reaction panel.
+
 ## Checks
 
 ```bash
@@ -87,4 +93,4 @@ npm run lint
 npm test
 ```
 
-The tests connect separate Socket.IO clients and cover room creation, joining, capacity, reconnection, host-only closure, health checks, empty-room expiry, YouTube URL parsing, playback commands, member-only access, late-join state, screen-share ownership, signaling permissions, and share cleanup.
+The tests connect separate Socket.IO clients and cover room creation, joining, capacity, reconnection, host-only closure, health checks, empty-room expiry, YouTube URL parsing, playback commands, member-only access, late-join state, screen-share ownership, signaling permissions, share cleanup, and room reaction validation, permissions, and rate limiting.

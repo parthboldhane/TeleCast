@@ -151,6 +151,31 @@ h1, h2, p { margin-top: 0; }
 .chat-error { margin: 0 20px 14px; color: #e399a2; font-size: 11px; }
 .chat-panel.is-collapsed .chat-panel-heading { padding: 12px 20px; }
 .chat-panel :focus-visible { outline: 2px solid #91aaff; outline-offset: 3px; }
+.reaction-tray { margin: 16px 0 20px; padding: 15px 18px 12px; border: 1px solid rgba(164, 179, 226, .11); border-radius: 12px; background: linear-gradient(142deg, rgba(18, 24, 39, .78), rgba(11, 15, 26, .9)); }
+.reaction-tray-heading { margin-bottom: 10px; }
+.reaction-tray-heading p { margin: 4px 0 0; color: #bfc7dc; font-size: 11px; }
+.reaction-buttons { display: flex; flex-wrap: wrap; gap: 7px; }
+.reaction-button { width: 39px; height: 39px; display: grid; place-items: center; border: 1px solid rgba(165, 180, 230, .13); border-radius: 9px; background: rgba(5, 9, 17, .46); font: 22px/1 system-ui, sans-serif; cursor: pointer; transition: transform .16s ease, background .16s ease, border-color .16s ease; }
+.reaction-button:hover { transform: translateY(-2px) scale(1.08); border-color: rgba(139, 160, 240, .34); background: rgba(103, 139, 242, .12); }
+.reaction-button:active { transform: scale(.94); }
+.reaction-button:focus-visible { outline: 2px solid #91aaff; outline-offset: 3px; }
+.reaction-attribution { margin: 10px 0 0; color: #68738a; font-size: 9px; }
+.reaction-attribution a { color: #98a9e7; text-decoration: underline; text-underline-offset: 2px; }
+.reaction-error { margin: 8px 0 0; color: #e399a2; font-size: 10px; }
+.youtube-reaction-stage { position: relative; height: 132px; overflow: hidden; margin: -9px 0 17px; border: 1px solid rgba(164, 179, 226, .08); border-radius: 10px; background: radial-gradient(ellipse at 50% 100%, rgba(79, 103, 181, .1), transparent 65%); }
+.reaction-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.reaction-layer-overlay { z-index: 3; --reaction-rise: 70vh; }
+.reaction-burst { position: absolute; bottom: 7px; width: 78px; display: flex; flex-direction: column; align-items: center; gap: 1px; animation: reaction-float 3s cubic-bezier(.2, .65, .3, 1) both; filter: drop-shadow(0 5px 9px rgba(0, 0, 0, .42)); }
+.animated-reaction-icon { width: 56px; height: 56px; display: block; }
+.animated-reaction-icon svg { display: block; width: 100%; height: 100%; }
+.reaction-sender { max-width: 78px; overflow: hidden; padding: 3px 7px; border: 1px solid rgba(218, 226, 255, .13); border-radius: 20px; background: rgba(8, 12, 22, .8); color: #f2f4ff; font-size: 9px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.reaction-burst.is-spooky .animated-reaction-icon { animation: reaction-shake .55s ease-in-out 2; }
+@keyframes reaction-float { 0% { opacity: 0; transform: translate3d(0, 20px, 0) scale(.72); } 12% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } 83% { opacity: 1; } 100% { opacity: 0; transform: translate3d(0, calc(-1 * var(--reaction-rise, 112px)), 0) scale(.92); } }
+@keyframes reaction-shake { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-12deg) translateX(-2px); } 40% { transform: rotate(12deg) translateX(2px); } 60% { transform: rotate(-8deg); } 80% { transform: rotate(8deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .reaction-burst, .reaction-burst.is-spooky .animated-reaction-icon { animation: none; }
+  .reaction-button { transition: none; }
+}
 .room-panel { min-width: 0; border: 1px solid rgba(164, 179, 226, .12); border-radius: 13px; padding: 23px; background: linear-gradient(142deg, rgba(23, 30, 48, .85), rgba(13, 18, 30, .9)); }
 .watch-launch-card { margin: 20px 0; min-height: 190px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 27px; border: 1px solid rgba(164, 179, 226, .12); border-radius: 13px; background: radial-gradient(ellipse at 85% 10%, rgba(67, 103, 201, .16), transparent 42%), linear-gradient(142deg, rgba(23, 30, 48, .85), rgba(13, 18, 30, .9)); }
 .watch-launch-card h2 { margin: 10px 0 5px; font: 600 20px Manrope, sans-serif; letter-spacing: -.5px; }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Maximize2, MonitorUp, Square, UsersRound } from 'lucide-react'
 import type { RoomSnapshot, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
+import type { ReactionEvent } from '../types/rooms'
+import { ReactionLayer } from './ReactionLayer'
 
 type IceServerConfig = { urls: string[]; username?: string; credential?: string }
 type StartResult = { ok: true; sharing: ScreenShareState } | { ok: false; message: string }
@@ -9,13 +11,14 @@ type ScreenSharePanelProps = {
   room: RoomSnapshot
   participantId: string
   signals: ScreenShareSignalMessage[]
+  reactions: ReactionEvent[]
   onStart: () => Promise<StartResult>
   onStop: () => Promise<ActionResult>
   getIceServers: () => Promise<IceServerConfig[]>
   sendSignal: (targetParticipantId: string, signal: RTCSessionDescriptionInit | RTCIceCandidateInit) => Promise<boolean>
 }
 
-export function ScreenSharePanel({ room, participantId, signals, onStart, onStop, getIceServers, sendSignal }: ScreenSharePanelProps) {
+export function ScreenSharePanel({ room, participantId, signals, reactions, onStart, onStop, getIceServers, sendSignal }: ScreenSharePanelProps) {
   const localVideoRef = useRef<HTMLVideoElement>(null)
   const remoteVideoRef = useRef<HTMLVideoElement>(null)
   const fullscreenRef = useRef<HTMLDivElement>(null)
@@ -306,6 +309,7 @@ export function ScreenSharePanel({ room, participantId, signals, onStart, onStop
               <video ref={remoteVideoRef} className="screen-share-video" autoPlay playsInline controls />
             )}
             {!isSharer && !remoteStream && <p className="screen-share-wait">Waiting for the sharer's screen…</p>}
+            <ReactionLayer reactions={reactions} overlay />
           </div>
           {remotePlayBlocked && <button className="secondary-button" type="button" onClick={() => { void remoteVideoRef.current?.play().then(() => setRemotePlayBlocked(false)).catch(() => setRemotePlayBlocked(true)) }}>Click to play shared screen</button>}
           {isSharer && <p className="screen-share-note">Your preview is muted. Choose a browser tab and enable tab audio in the browser picker when available.</p>}

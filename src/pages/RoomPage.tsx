@@ -4,7 +4,8 @@ import { Brand } from '../components/Brand'
 import { YouTubePlayer } from '../components/YouTubePlayer'
 import { ScreenSharePanel } from '../components/ScreenSharePanel'
 import { ChatPanel } from '../components/ChatPanel'
-import type { ChatMessage, PlaybackState, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
+import { ReactionLayer, ReactionPicker } from '../components/ReactionLayer'
+import type { ChatMessage, PlaybackState, ReactionEmoji, ReactionEvent, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
 import type { RoomNotice, RoomSnapshot } from '../types/rooms'
 import { createRoomInvitationUrl } from '../utils/roomLinks'
 
@@ -17,11 +18,13 @@ type RoomPageProps = {
   connectionState: 'offline' | 'connected' | 'reconnecting'
   playback: PlaybackState
   messages: ChatMessage[]
+  reactions: ReactionEvent[]
   activePanel: 'room' | 'youtube'
   onOpenYouTube: () => Promise<{ ok: true } | { ok: false; message: string }>
   onLoadVideo: (url: string) => Promise<{ ok: true } | { ok: false; message: string }>
   onPlaybackCommand: (action: 'play' | 'pause' | 'seek', position?: number) => Promise<{ ok: true } | { ok: false; message: string }>
   onSendChatMessage: (text: string) => Promise<{ ok: true } | { ok: false; message: string }>
+  onSendReaction: (emoji: ReactionEmoji) => Promise<{ ok: true } | { ok: false; message: string }>
   screenSignals: ScreenShareSignalMessage[]
   onStartScreenShare: () => Promise<{ ok: true; sharing: ScreenShareState } | { ok: false; message: string }>
   onStopScreenShare: () => Promise<{ ok: true } | { ok: false; message: string }>
@@ -35,9 +38,10 @@ function getInvitationLink(code: string) {
   return createRoomInvitationUrl(window.location.origin, code)
 }
 
-export function RoomPage({ room, participantId, notices, error, busy, connectionState, playback, messages, activePanel, onOpenYouTube, onLoadVideo, onPlaybackCommand, onSendChatMessage, screenSignals, onStartScreenShare, onStopScreenShare, getScreenShareIceServers, sendScreenShareSignal, onLeave, onClose }: RoomPageProps) {
+export function RoomPage({ room, participantId, notices, error, busy, connectionState, playback, messages, reactions, activePanel, onOpenYouTube, onLoadVideo, onPlaybackCommand, onSendChatMessage, onSendReaction, screenSignals, onStartScreenShare, onStopScreenShare, getScreenShareIceServers, sendScreenShareSignal, onLeave, onClose }: RoomPageProps) {
   const [copied, setCopied] = useState<'code' | 'link' | null>(null)
   const [openError, setOpenError] = useState('')
+  const [reactionError, setReactionError] = useState('')
   const isHost = room.participants.some((participant) => participant.id === participantId && participant.isHost)
   const inviteLink = getInvitationLink(room.code)
 
@@ -91,10 +95,15 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
               setOpenError('')
               void onOpenYouTube().then((result) => { if (!result.ok) setOpenError(result.message) })
             }}><Play size={16} fill="currentColor" /> Watch YouTube</button>}
-            <ScreenSharePanel room={room} participantId={participantId} signals={screenSignals} onStart={onStartScreenShare} onStop={onStopScreenShare} getIceServers={getScreenShareIceServers} sendSignal={sendScreenShareSignal} />
+            <ScreenSharePanel room={room} participantId={participantId} signals={screenSignals} reactions={reactions} onStart={onStartScreenShare} onStop={onStopScreenShare} getIceServers={getScreenShareIceServers} sendSignal={sendScreenShareSignal} />
           </div>
         </section>
         {activePanel === 'youtube' && <YouTubePlayer playback={playback} onLoadVideo={onLoadVideo} onCommand={onPlaybackCommand} />}
+        {activePanel === 'youtube' && !room.screenShare && <div className="youtube-reaction-stage"><ReactionLayer reactions={reactions} /></div>}
+        <ReactionPicker onReact={(emoji) => {
+          setReactionError('')
+          void onSendReaction(emoji).then((result) => { if (!result.ok) setReactionError(result.message) })
+        }} error={reactionError} />
 
         <ChatPanel messages={messages} participantId={participantId} onSend={onSendChatMessage} />
 

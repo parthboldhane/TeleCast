@@ -38,6 +38,8 @@ export type RoomSnapshot = {
 }
 
 export type ChatMessage = { id: string; senderId: string; senderNickname: string; text: string; createdAt: number }
+export type ReactionEmoji = '😱' | '👻' | '😨' | '😂' | '❤️' | '😭' | '😮' | '👏' | '🔥'
+export type ReactionEvent = { id: string; roomId: string; senderId: string; senderNickname: string; emoji: ReactionEmoji; createdAt: number }
 
 export type ScreenShareState = {
   sharerId: string
@@ -74,6 +76,8 @@ export type RoomErrorCode =
   | 'invalid-screen-share-signal'
   | 'invalid-chat-message'
   | 'chat-rate-limited'
+  | 'invalid-reaction'
+  | 'reaction-rate-limited'
   | 'screen-share-active'
   | 'screen-share-inactive'
   | 'not-room-member'
@@ -247,6 +251,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
   const roomHistory = new Map<string, { status: RoomHistoryStatus; expiresAt: number }>()
   const joinAttempts = new Map<string, { startedAt: number; count: number }>()
   const chatAttempts = new Map<string, number[]>()
+  const reactionAttempts = new Map<string, number[]>()
 
   function cleanHistory(now = Date.now()) {
     for (const [key, entry] of roomHistory) if (entry.expiresAt <= now) roomHistory.delete(key)
@@ -288,6 +293,7 @@ export function createRoomServer(options: RoomServerOptions = {}) {
     roomsById.delete(room.id)
     roomsByCode.delete(room.code)
     for (const key of chatAttempts.keys()) if (key.startsWith(`${room.id}:`)) chatAttempts.delete(key)
+    for (const key of reactionAttempts.keys()) if (key.startsWith(`${room.id}:`)) reactionAttempts.delete(key)
   }
 
   function expireRoom(room: ServerRoom) {
@@ -494,6 +500,31 @@ export function createRoomServer(options: RoomServerOptions = {}) {
       if (room.messages.length > 100) room.messages.splice(0, room.messages.length - 100)
       io.to(room.id).emit('chat:message', message)
       ack?.(success({ message }))
+    })
+
+    socket.on('reaction:send', (input: unknown, ack?: Ack<{ accepted: true }>) => {
+      const allowedReactions: readonly string[] = ['😱', '👻', '😨', '😂', '❤️', '😭', '😮', '👏', '🔥']
+      if (!isRecord(input) || typeof input.roomId !== 'string' || !UUID_PATTERN.test(input.roomId) || typeof input.emoji !== 'string' || !allowedReactions.includes(input.emoji)) {
+        return ack?.(failure('invalid-reaction', 'Choose one of the available room reactions.'))
+      }
+      const room = roomsById.get(input.roomId)
+      const participantId = typeof socket.data.participantId === 'string' ? socket.data.participantId : ''
+      const participant = room?.participants.get(participantId)
+      if (!room || socket.data.roomId !== room.id || !participant?.connected || participant.socketId !== socket.id) {
+        return ack?.(failure('not-room-member', 'Join this room before reacting.'))
+      }
+      const rateKey = `${room.id}:${participant.id}`
+      const now = Date.now()
+      const recent = (reactionAttempts.get(rateKey) ?? []).filter((createdAt) => now - createdAt < 5_000)
+      if (recent.length >= 6) {
+        reactionAttempts.set(rateKey, recent)
+        return ack?.(failure('reaction-rate-limited', 'You are reacting too quickly. Please wait a moment.'))
+      }
+      recent.push(now)
+      reactionAttempts.set(rateKey, recent)
+      const reaction: ReactionEvent = { id: randomUUID(), roomId: room.id, senderId: participant.id, senderNickname: participant.nickname, emoji: input.emoji as ReactionEmoji, createdAt: now }
+      io.to(room.id).emit('reaction:show', reaction)
+      ack?.(success({ accepted: true }))
     })
 
     socket.on('playback:load-video', (input: unknown, ack?: Ack<{ playback: PlaybackState }>) => {
