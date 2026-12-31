@@ -46,6 +46,7 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand, onEnded, onBuf
   const expectedStateRef = useRef<number | null>(null)
   const remoteSeekPendingUntilRef = useRef(0)
   const lastAppliedKeyRef = useRef('')
+  const cuedPositionRef = useRef<number | null>(null)
   const seekingRef = useRef(false)
   const seekDirtyRef = useRef(false)
   const pendingSeekRef = useRef<PendingSeek | null>(null)
@@ -179,10 +180,21 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand, onEnded, onBuf
       expectedStateRef.current = state.playing ? YT.PlayerState.PLAYING : YT.PlayerState.CUED
       if (state.playing) player.loadVideoById({ videoId: state.videoId, startSeconds: targetTime })
       else player.cueVideoById({ videoId: state.videoId, startSeconds: targetTime })
+      cuedPositionRef.current = state.playing ? null : targetTime
       return
     }
 
     const playerState = player.getPlayerState()
+    // seekTo() starts playback on a video that has not started yet, so re-cue it instead.
+    if (!state.playing && (playerState === YT.PlayerState.CUED || playerState === YT.PlayerState.UNSTARTED)) {
+      if (cuedPositionRef.current !== targetTime) {
+        cuedPositionRef.current = targetTime
+        expectedStateRef.current = YT.PlayerState.CUED
+        player.cueVideoById({ videoId: state.videoId, startSeconds: targetTime })
+      }
+      return
+    }
+    cuedPositionRef.current = null
     const actualTime = player.getCurrentTime()
     if (Math.abs(actualTime - targetTime) > 0.5) {
       remoteSeekPendingUntilRef.current = Date.now() + 2_000
@@ -266,7 +278,7 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand, onEnded, onBuf
       if (key === ' ' || key === 'spacebar' || key === 'k') {
         if (!playbackRef.current.videoId) return
         const player = playerRef.current
-        void sendCommand(playbackRef.current.playing ? 'pause' : 'play', player?.getCurrentTime() ?? currentTime)
+        void sendCommand(playbackRef.current.playing ? 'pause' : 'play', playbackRef.current.playing ? player?.getCurrentTime() ?? currentTime : undefined)
       } else if (key === 'arrowleft' || key === 'arrowright' || key === 'j' || key === 'l') {
         if (!playbackRef.current.videoId) return
         const player = playerRef.current
@@ -416,7 +428,7 @@ export function YouTubePlayer({ playback, onLoadVideo, onCommand, onEnded, onBuf
         </div>
 
         <div className="playback-controls">
-        <button className="play-toggle" type="button" disabled={controlsDisabled} onClick={() => sendCommand(playback.playing ? 'pause' : 'play', currentTime)} aria-label={playback.playing ? 'Pause for everyone' : 'Play for everyone'}>
+        <button className="play-toggle" type="button" disabled={controlsDisabled} onClick={() => sendCommand(playback.playing ? 'pause' : 'play', playback.playing ? currentTime : undefined)} aria-label={playback.playing ? 'Pause for everyone' : 'Play for everyone'}>
           {playback.playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
         </button>
         <span className="playback-time">{formatTime(isSeeking ? seekValue : currentTime)} <span>/</span> {formatTime(duration)}</span>
