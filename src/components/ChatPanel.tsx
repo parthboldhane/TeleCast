@@ -18,7 +18,7 @@ export function ChatPanel({ messages, participantId, onSend, embedded = false, t
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
   const seenIds = useRef(new Set(messages.map((message) => message.id)))
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const messagesRef = useRef<HTMLOListElement>(null)
   const typingRef = useRef(false)
 
   useEffect(() => {
@@ -43,7 +43,9 @@ export function ChatPanel({ messages, participantId, onSend, embedded = false, t
       seenIds.current = new Set(keep)
     }
     if (collapsed && incoming > 0) setUnread((count) => count + incoming)
-    if (!collapsed) bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    // Scroll only the message list. scrollIntoView can also scroll the page or
+    // room shell when this component is inside a constrained panel.
+    if (!collapsed && messagesRef.current) messagesRef.current.scrollTo({ top: messagesRef.current.scrollHeight, behavior: 'smooth' })
   }, [collapsed, messages, participantId])
 
   async function send(event?: FormEvent) {
@@ -74,7 +76,7 @@ export function ChatPanel({ messages, participantId, onSend, embedded = false, t
         </button>
       </div>}
       <div id="chat-content" className="chat-content" hidden={collapsed}>
-        <ol className="chat-messages" aria-live="polite" aria-relevant="additions text">
+        <ol ref={messagesRef} className="chat-messages" aria-live="polite" aria-relevant="additions text">
           {messages.length === 0 && <li className="chat-empty">Your room conversation starts here.</li>}
           {messages.map((message) => {
             const mine = message.senderId === participantId
@@ -83,7 +85,6 @@ export function ChatPanel({ messages, participantId, onSend, embedded = false, t
               <p>{message.text}</p>
             </li>
           })}
-          <li className="chat-scroll-anchor" aria-hidden="true"><div ref={bottomRef} /></li>
         </ol>
         {typingNickname && <p className="chat-typing" aria-live="polite"><span />{typingNickname} is typing…</p>}
         <form className="chat-compose" onSubmit={(event) => void send(event)}>

@@ -68,8 +68,8 @@ export function ReactionLayer({ reactions, overlay = false }: ReactionLayerProps
     <div className={`reaction-layer${overlay ? ' reaction-layer-overlay' : ''}`} aria-hidden="true">
       {reactions.map((reaction) => {
         const spooky = reaction.emoji === '😱' || reaction.emoji === '👻' || reaction.emoji === '😨'
-        const offset = [...reaction.id].reduce((sum, character) => sum + character.charCodeAt(0), 0) % 70
-        return <div className={`reaction-burst${spooky ? ' is-spooky' : ''}`} key={reaction.id} style={{ left: `${15 + offset}%` }}>
+        const offset = [...reaction.id].reduce((sum, character) => sum + character.charCodeAt(0), 0) % 56
+        return <div className={`reaction-burst${spooky ? ' is-spooky' : ''}`} key={reaction.id} style={{ left: `${8 + offset}%` }}>
           <AnimatedReactionIcon emoji={reaction.emoji} />
           <span className="reaction-sender">{reaction.senderNickname}</span>
         </div>

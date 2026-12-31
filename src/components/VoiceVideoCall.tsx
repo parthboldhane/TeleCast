@@ -49,7 +49,7 @@ function CallTile({ nickname, stream, isLocal, cameraOn, microphoneOn, connected
   }, [stream])
   return <article className={`call-tile${cameraOn ? ' camera-on' : ''}`}>
     <div className="call-video-wrap">
-      <video ref={videoRef} className="call-video" autoPlay playsInline muted={isLocal} aria-label={`${nickname} ${isLocal ? 'self preview' : 'camera'}`} />
+      <video ref={videoRef} className={`call-video${cameraOn ? '' : ' is-camera-off'}`} autoPlay playsInline muted={isLocal} aria-label={`${nickname} ${isLocal ? 'self preview' : 'camera'}`} />
       {!cameraOn && <div className="call-camera-off"><span className="call-avatar">{nickname.charAt(0).toUpperCase()}</span><span>Camera off</span></div>}
       {!isLocal && !connected && <div className="call-connection-state">Reconnecting…</div>}
     </div>
