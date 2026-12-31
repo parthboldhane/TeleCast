@@ -438,7 +438,10 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     try {
       const result = await emitRequest<{ message: ChatMessage }>(getSocket(), 'chat:send', { roomId: currentRoom.id, text })
       if (!result.ok) return { ok: false, message: result.error.message }
-      updateRoom({ ...currentRoom, messages: mergeMessages(currentRoom.messages, [result.data.message]) })
+      const latestRoom = roomRef.current
+      if (latestRoom?.id === currentRoom.id) {
+        updateRoom({ ...latestRoom, messages: mergeMessages(latestRoom.messages, [result.data.message]) })
+      }
       return { ok: true }
     } catch (requestError) {
       return { ok: false, message: requestError instanceof Error ? requestError.message : 'Could not send the message.' }

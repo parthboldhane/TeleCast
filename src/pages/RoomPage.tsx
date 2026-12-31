@@ -55,6 +55,15 @@ const NOTIFICATION_PREFERENCE_KEY = 'telecast.notifications.enabled'
 const HIDE_NOTIFICATION_TEXT_KEY = 'telecast.notifications.hideText'
 type DocumentPipWindow = Window & { documentPictureInPicture?: { requestWindow: (options?: { width?: number; height?: number }) => Promise<Window> } }
 
+function showNotification(title: string, options: NotificationOptions): Notification | null {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return null
+    return new Notification(title, options)
+  } catch {
+    return null
+  }
+}
+
 function readPopupPreference() {
   try { return window.localStorage.getItem(POPUP_PREFERENCE_KEY) !== 'false' }
   catch { return true }
@@ -93,7 +102,7 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
   const inviteLink = createRoomInvitationUrl(window.location.origin, room.code)
   const pipSupported = typeof window !== 'undefined' && 'documentPictureInPicture' in window
 
-  async function openMiniWindow() {
+  const openMiniWindow = useCallback(async () => {
     try {
       const pip = (window as DocumentPipWindow).documentPictureInPicture
       if (!pip) return
@@ -106,7 +115,7 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
       next.addEventListener('pagehide', () => setPipWindow(null), { once: true })
       setPipWindow(next)
     } catch { /* User or browser may block a PiP window. */ }
-  }
+  }, [])
 
   async function toggleNotifications() {
     if (notificationsEnabled) { setNotificationsEnabled(false); return }
@@ -127,7 +136,7 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
     const incomingMessages = messages.filter((message) => !seenMessageIdsRef.current.has(message.id) && message.senderId !== participantId)
     const incomingReactions = reactions.filter((reaction) => !seenReactionIdsRef.current.has(reaction.id) && reaction.senderId !== participantId)
     messages.forEach((message) => seenMessageIdsRef.current.add(message.id)); reactions.forEach((reaction) => seenReactionIdsRef.current.add(reaction.id))
-    incomingMessages.forEach((message) => { const body = hideNotificationText && room.screenShare ? 'New message' : message.text; const notice = new Notification(`Message from ${message.senderNickname}`, { body, tag: `telecast-message-${message.id}` }); notice.onclick = () => { window.focus(); notice.close() } })
+    incomingMessages.forEach((message) => { const body = hideNotificationText && room.screenShare ? 'New message' : message.text; const notice = showNotification(`Message from ${message.senderNickname}`, { body, tag: `telecast-message-${message.id}` }); if (notice) notice.onclick = () => { window.focus(); notice.close() } })
     if (incomingReactions.length) {
       pendingReactionsRef.current.push(...incomingReactions)
       if (reactionNotificationTimerRef.current !== null) window.clearTimeout(reactionNotificationTimerRef.current)
@@ -137,18 +146,24 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
         if (!grouped.length || document.visibilityState === 'visible' && document.hasFocus() || (pipWindow && !pipWindow.closed) || Notification.permission !== 'granted') return
         const counts = new Map<string, number>()
         grouped.forEach((reaction) => counts.set(reaction.emoji, (counts.get(reaction.emoji) ?? 0) + 1))
-        const notice = new Notification('New reactions', { body: [...counts].map(([emoji, count]) => `${emoji} ×${count}`).join('  '), tag: `telecast-reactions-${room.id}` })
-        notice.onclick = () => { window.focus(); notice.close() }
+        const notice = showNotification('New reactions', { body: [...counts].map(([emoji, count]) => `${emoji} ×${count}`).join('  '), tag: `telecast-reactions-${room.id}` })
+        if (notice) notice.onclick = () => { window.focus(); notice.close() }
       }, 450)
     }
   }, [messages, reactions, notificationsEnabled, pipWindow, participantId, room.id, room.screenShare, hideNotificationText])
 
   useEffect(() => {
-    if (!pipSupported || pipWindow) return
-    const onHidden = () => { if (document.visibilityState === 'hidden') void openMiniWindow() }
-    document.addEventListener('visibilitychange', onHidden)
-    return () => document.removeEventListener('visibilitychange', onHidden)
-  }, [pipSupported, pipWindow])
+    if (!pipSupported || pipWindow || !('mediaSession' in navigator)) return
+    const mediaSession = navigator.mediaSession
+    try {
+      mediaSession.setActionHandler('enterpictureinpicture' as MediaSessionAction, () => { void openMiniWindow() })
+    } catch {
+      return
+    }
+    return () => {
+      try { mediaSession.setActionHandler('enterpictureinpicture' as MediaSessionAction, null) } catch { /* Action is not supported by this browser. */ }
+    }
+  }, [openMiniWindow, pipSupported, pipWindow])
 
   useEffect(() => {
     function updateFullscreen() { setTheatre(document.fullscreenElement === roomElement.current) }

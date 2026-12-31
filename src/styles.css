@@ -389,7 +389,7 @@ h1, h2, p { margin-top: 0; }
   .participant-remove-button:hover { background: rgba(160,55,72,.28); color: #ffd8df; }
   .room-popover-notice { margin: 5px 0 0; color: #7f8aa4; font-size: 9px; }
   .room-workspace { min-height: 0; min-width: 0; flex: 1; display: grid; grid-template-columns: minmax(0,1fr) 324px; gap: 11px; padding: 11px; }
-  .room-app.side-is-collapsed .room-workspace { grid-template-columns: minmax(0,1fr) 49px; }
+  .room-app.side-is-collapsed .room-workspace { grid-template-columns: minmax(0,1fr) 140px; }
   .room-stage-column { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(0,1fr) auto; gap: 9px; }
   .room-media-stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: flex; border: 1px solid rgba(164,179,226,.12); border-radius: 11px; background: radial-gradient(ellipse at 50% 46%,rgba(40,54,94,.18),#050811 71%); }
   .room-media-stage > .youtube-panel { min-width: 0; min-height: 0; flex: 1; margin: 0; padding: 12px; border: 0; border-radius: 0; display: grid; grid-template-rows: auto auto minmax(0,1fr); gap: 7px; }
@@ -463,6 +463,7 @@ h1, h2, p { margin-top: 0; }
   .queue-placeholder strong { color: #dce3f5; font: 600 12px Manrope,sans-serif; }
   .panel-reaction-float { position: absolute; z-index: 3; inset: 0; overflow: hidden; pointer-events: none; }
   .panel-reaction-float .reaction-layer { --reaction-rise: 100vh; }
+  .room-side-panel.is-collapsed .panel-reaction-float .reaction-burst { left: 50% !important; margin-left: -48px; }
   .room-side-panel.is-collapsed { align-items: center; padding-top: 43px; }
   .room-side-panel.is-collapsed .side-panel-collapse { right: 10px; }
   .collapsed-panel-mark { display: flex; flex-direction: column; align-items: center; gap: 5px; margin-top: 7px; color: #8798cb; font-size: 9px; }

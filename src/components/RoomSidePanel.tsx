@@ -65,8 +65,8 @@ export function RoomSidePanel(props: RoomSidePanelProps) {
         {queueError && <p className="queue-error" role="alert">{queueError}</p>}
         <ol className="queue-list">{props.room.queue.length === 0 && <li className="queue-empty"><ListVideo size={20} /><span>Queue is empty. Add a video to play next.</span></li>}{props.room.queue.map((item, index) => <li key={item.id}><span className="queue-index">{index + 1}</span><span className="queue-item-copy"><strong>{item.videoId}</strong><small>Added by {item.nickname}</small></span><button type="button" title="Remove from queue" aria-label={`Remove video ${index + 1} from queue`} onClick={() => void props.onRemoveQueue(item.id)}><Trash2 size={14} /></button></li>)}</ol>
       </section>}
-      {!props.room.screenShare && <div className="panel-reaction-float"><ReactionLayer reactions={props.reactions} /></div>}
     </div>
+    {!props.room.screenShare && <div className="panel-reaction-float"><ReactionLayer reactions={props.reactions} /></div>}
     {props.collapsed && <div className="collapsed-panel-mark" title={`${props.room.participants.length} participants`}><UsersRound size={16} /><span>{props.room.participants.length}</span></div>}
   </aside>
 }
