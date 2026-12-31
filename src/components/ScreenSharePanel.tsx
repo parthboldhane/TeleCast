@@ -103,6 +103,10 @@ export function ScreenSharePanel({ room, participantId, signals, reactions, onSt
     offeredPeersRef.current.add(remoteParticipantId)
     const peer = createPeer(remoteParticipantId, iceServers)
     try {
+      if (peer.getTransceivers().length === 0) {
+        peer.addTransceiver('video', { direction: 'recvonly' })
+        peer.addTransceiver('audio', { direction: 'recvonly' })
+      }
       const offer = await peer.createOffer()
       await peer.setLocalDescription(offer)
       if (peer.localDescription) await sendSignalRef.current(remoteParticipantId, peer.localDescription.toJSON())
