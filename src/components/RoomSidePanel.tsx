@@ -16,6 +16,7 @@ type RoomSidePanelProps = {
   sendSignal: (targetParticipantId: string, signal: RTCSessionDescriptionInit | RTCIceCandidateInit) => Promise<boolean>
   updateMediaState: (state: ParticipantMediaState) => Promise<boolean>
   controlsTarget: HTMLElement | null
+  miniTilesTarget?: HTMLElement | null
   collapsed: boolean
   onToggleCollapse: () => void
   onAddQueue: (url: string) => Promise<{ ok: true } | { ok: false; message: string }>
@@ -49,7 +50,7 @@ export function RoomSidePanel(props: RoomSidePanelProps) {
     </button>
     <div className="side-panel-content" hidden={props.collapsed}>
       <div className="side-call-area">
-        <VoiceVideoCall room={props.room} participantId={props.participantId} signals={props.callSignals} getIceServers={props.getIceServers} sendSignal={props.sendSignal} updateMediaState={props.updateMediaState} controlsTarget={props.controlsTarget} />
+        <VoiceVideoCall room={props.room} participantId={props.participantId} signals={props.callSignals} getIceServers={props.getIceServers} sendSignal={props.sendSignal} updateMediaState={props.updateMediaState} controlsTarget={props.controlsTarget} miniTilesTarget={props.miniTilesTarget} />
       </div>
       <div className="side-tabs" role="tablist" aria-label="Room panel">
         <button id="chat-title" type="button" role="tab" aria-selected={tab === 'chat'} className={tab === 'chat' ? 'is-active' : ''} onClick={() => { setTab('chat'); setUnread(0) }}><MessageCircle size={15} /> Chat{tab !== 'chat' && unread > 0 ? ` (${unread})` : ''}</button>

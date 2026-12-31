@@ -21,6 +21,7 @@ type VoiceVideoCallProps = {
   sendSignal: (targetParticipantId: string, signal: RTCSessionDescriptionInit | RTCIceCandidateInit) => Promise<boolean>
   updateMediaState: (mediaState: ParticipantMediaState) => Promise<boolean>
   controlsTarget?: HTMLElement | null
+  miniTilesTarget?: HTMLElement | null
 }
 
 function getDeviceError(error: unknown, kind: MediaKind): string {
@@ -60,7 +61,7 @@ function CallTile({ nickname, stream, isLocal, cameraOn, microphoneOn, connected
   </article>
 }
 
-export function VoiceVideoCall({ room, participantId, signals, getIceServers, sendSignal, updateMediaState, controlsTarget }: VoiceVideoCallProps) {
+export function VoiceVideoCall({ room, participantId, signals, getIceServers, sendSignal, updateMediaState, controlsTarget, miniTilesTarget }: VoiceVideoCallProps) {
   const [microphoneOn, setMicrophoneOn] = useState(false)
   const [cameraOn, setCameraOn] = useState(false)
   const [busy, setBusy] = useState<MediaKind | null>(null)
@@ -357,16 +358,20 @@ export function VoiceVideoCall({ room, participantId, signals, getIceServers, se
     void updateMediaStateRef.current({ microphone: false, camera: false })
   }, [])
 
+  useEffect(() => {
+    const onMiniToggle = (event: Event) => { const kind = (event as CustomEvent<MediaKind>).detail; if (kind === 'microphone' || kind === 'camera') void toggleMedia(kind) }
+    window.addEventListener('telecast-mini-media', onMiniToggle)
+    return () => window.removeEventListener('telecast-mini-media', onMiniToggle)
+  }, [toggleMedia])
+
   const others = room.participants.filter((participant) => participant.id !== participantId)
   const own = room.participants.find((participant) => participant.id === participantId)
+  const tiles = <div className="call-tile-grid"><CallTile nickname={own?.nickname ?? 'You'} stream={localStreamRef.current} isLocal cameraOn={cameraOn} microphoneOn={microphoneOn} connected />{others.map((participant) => <CallTile key={participant.id} nickname={participant.nickname} stream={remoteStreams[participant.id] ?? null} isLocal={false} cameraOn={participant.mediaState.camera} microphoneOn={participant.mediaState.microphone} connected={participant.connected} />)}{others.length === 0 && <div className="call-empty-tile">A friend’s audio and video will appear here when they join.</div>}</div>
 
   return <section className="voice-call-panel" aria-labelledby="voice-call-title">
     <div className="voice-call-heading"><div><span className="panel-kicker">OPTIONAL CALL</span><h2 id="voice-call-title">Voice &amp; camera</h2></div><span className="voice-call-encryption">Peer to peer</span></div>
-    <div className="call-tile-grid">
-      <CallTile nickname={own?.nickname ?? 'You'} stream={localStreamRef.current} isLocal cameraOn={cameraOn} microphoneOn={microphoneOn} connected />
-      {others.map((participant) => <CallTile key={participant.id} nickname={participant.nickname} stream={remoteStreams[participant.id] ?? null} isLocal={false} cameraOn={participant.mediaState.camera} microphoneOn={participant.mediaState.microphone} connected={participant.connected} />)}
-      {others.length === 0 && <div className="call-empty-tile">A friend’s audio and video will appear here when they join.</div>}
-    </div>
+    {tiles}
+    {miniTilesTarget && createPortal(tiles, miniTilesTarget)}
     {(() => { const controls = <div className="call-controls">
       <button type="button" className={`call-control-button${microphoneOn ? ' is-active' : ''}`} onClick={() => void toggleMedia('microphone')} disabled={busy !== null} aria-pressed={microphoneOn} title={microphoneOn ? 'Turn microphone off' : 'Turn microphone on'}>
         {busy === 'microphone' ? <LoaderCircle size={17} className="spin" /> : microphoneOn ? <Mic size={17} /> : <MicOff size={17} />}{microphoneOn ? 'Turn mic off' : 'Turn mic on'}

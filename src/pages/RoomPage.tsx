@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Bell, BellOff, Check, Copy, DoorOpen, Expand, Link2, Play, Share2, UsersRound, X } from 'lucide-react'
+import { Bell, BellOff, Check, Copy, DoorOpen, Expand, Link2, Play, Share2, UsersRound, X, PictureInPicture2 } from 'lucide-react'
+import { createPortal } from 'react-dom'
 import { Brand } from '../components/Brand'
 import { YouTubePlayer } from '../components/YouTubePlayer'
 import { ScreenSharePanel } from '../components/ScreenSharePanel'
-import { ReactionPicker } from '../components/ReactionLayer'
+import { ReactionPicker, REACTION_OPTIONS } from '../components/ReactionLayer'
 import { RoomSidePanel } from '../components/RoomSidePanel'
 import { MessagePopups } from '../components/MessagePopups'
 import { Skeleton } from '../components/Skeleton'
@@ -50,6 +51,9 @@ type RoomPageProps = {
 }
 
 const POPUP_PREFERENCE_KEY = 'telecast.messagePopups.enabled'
+const NOTIFICATION_PREFERENCE_KEY = 'telecast.notifications.enabled'
+const HIDE_NOTIFICATION_TEXT_KEY = 'telecast.notifications.hideText'
+type DocumentPipWindow = Window & { documentPictureInPicture?: { requestWindow: (options?: { width?: number; height?: number }) => Promise<Window> } }
 
 function readPopupPreference() {
   try { return window.localStorage.getItem(POPUP_PREFERENCE_KEY) !== 'false' }
@@ -65,8 +69,17 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
   const [openError, setOpenError] = useState('')
   const [reactionError, setReactionError] = useState('')
   const [messagePopupsEnabled, setMessagePopupsEnabled] = useState(readPopupPreference)
+  const [pipWindow, setPipWindow] = useState<Window | null>(null)
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() => { try { return localStorage.getItem(NOTIFICATION_PREFERENCE_KEY) === 'true' && Notification.permission === 'granted' } catch { return false } })
+  const [hideNotificationText, setHideNotificationText] = useState(() => { try { return localStorage.getItem(HIDE_NOTIFICATION_TEXT_KEY) !== 'false' } catch { return true } })
+  const [miniExpanded, setMiniExpanded] = useState(false)
+  const [miniTilesTarget, setMiniTilesTarget] = useState<HTMLElement | null>(null)
+  const [miniDraft, setMiniDraft] = useState('')
   const [messagePopups, setMessagePopups] = useState<ChatMessage[]>([])
   const seenMessageIdsRef = useRef(new Set(messages.map((message) => message.id)))
+  const seenReactionIdsRef = useRef(new Set(reactions.map((reaction) => reaction.id)))
+  const pendingReactionsRef = useRef<ReactionEvent[]>([])
+  const reactionNotificationTimerRef = useRef<number | null>(null)
   const popupListRef = useRef<ChatMessage[]>([])
   const popupTimersRef = useRef(new Map<string, number>())
   const [shareTarget, setShareTarget] = useState<HTMLElement | null>(null)
@@ -78,6 +91,64 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
   const friendStatus = friend ? !friend.connected ? 'Friend disconnected' : friend.buffering ? 'Friend buffering' : 'Friend connected' : 'Waiting for friend'
   const friendStatusKind = friend ? !friend.connected ? 'is-disconnected' : friend.buffering ? 'is-buffering' : 'is-connected' : 'is-waiting'
   const inviteLink = createRoomInvitationUrl(window.location.origin, room.code)
+  const pipSupported = typeof window !== 'undefined' && 'documentPictureInPicture' in window
+
+  async function openMiniWindow() {
+    try {
+      const pip = (window as DocumentPipWindow).documentPictureInPicture
+      if (!pip) return
+      const next = await pip.requestWindow({ width: 360, height: 440 })
+      for (const sheet of document.styleSheets) {
+        try { const css = Array.from(sheet.cssRules).map((rule) => rule.cssText).join('\n'); const style = next.document.createElement('style'); style.textContent = css; next.document.head.appendChild(style) }
+        catch { if (sheet.href) { const link = next.document.createElement('link'); link.rel = 'stylesheet'; link.href = sheet.href; next.document.head.appendChild(link) } }
+      }
+      next.document.body.style.margin = '0'
+      next.addEventListener('pagehide', () => setPipWindow(null), { once: true })
+      setPipWindow(next)
+    } catch { /* User or browser may block a PiP window. */ }
+  }
+
+  async function toggleNotifications() {
+    if (notificationsEnabled) { setNotificationsEnabled(false); return }
+    if (!('Notification' in window)) return
+    const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission
+    if (permission === 'granted') setNotificationsEnabled(true)
+  }
+
+  useEffect(() => {
+    try { localStorage.setItem(NOTIFICATION_PREFERENCE_KEY, String(notificationsEnabled)); localStorage.setItem(HIDE_NOTIFICATION_TEXT_KEY, String(hideNotificationText)) } catch { /* storage is optional */ }
+  }, [notificationsEnabled, hideNotificationText])
+
+  useEffect(() => {
+    if (!notificationsEnabled) { messages.forEach((message) => seenMessageIdsRef.current.add(message.id)); reactions.forEach((reaction) => seenReactionIdsRef.current.add(reaction.id)); return }
+    const unavailable = document.visibilityState !== 'visible' || !document.hasFocus()
+    const pipClosed = !pipWindow || pipWindow.closed
+    if (!unavailable || !pipClosed || Notification.permission !== 'granted') { messages.forEach((message) => seenMessageIdsRef.current.add(message.id)); reactions.forEach((reaction) => seenReactionIdsRef.current.add(reaction.id)); return }
+    const incomingMessages = messages.filter((message) => !seenMessageIdsRef.current.has(message.id) && message.senderId !== participantId)
+    const incomingReactions = reactions.filter((reaction) => !seenReactionIdsRef.current.has(reaction.id) && reaction.senderId !== participantId)
+    messages.forEach((message) => seenMessageIdsRef.current.add(message.id)); reactions.forEach((reaction) => seenReactionIdsRef.current.add(reaction.id))
+    incomingMessages.forEach((message) => { const body = hideNotificationText && room.screenShare ? 'New message' : message.text; const notice = new Notification(`Message from ${message.senderNickname}`, { body, tag: `telecast-message-${message.id}` }); notice.onclick = () => { window.focus(); notice.close() } })
+    if (incomingReactions.length) {
+      pendingReactionsRef.current.push(...incomingReactions)
+      if (reactionNotificationTimerRef.current !== null) window.clearTimeout(reactionNotificationTimerRef.current)
+      reactionNotificationTimerRef.current = window.setTimeout(() => {
+        const grouped = pendingReactionsRef.current.splice(0)
+        reactionNotificationTimerRef.current = null
+        if (!grouped.length || document.visibilityState === 'visible' && document.hasFocus() || (pipWindow && !pipWindow.closed) || Notification.permission !== 'granted') return
+        const counts = new Map<string, number>()
+        grouped.forEach((reaction) => counts.set(reaction.emoji, (counts.get(reaction.emoji) ?? 0) + 1))
+        const notice = new Notification('New reactions', { body: [...counts].map(([emoji, count]) => `${emoji} ×${count}`).join('  '), tag: `telecast-reactions-${room.id}` })
+        notice.onclick = () => { window.focus(); notice.close() }
+      }, 450)
+    }
+  }, [messages, reactions, notificationsEnabled, pipWindow, participantId, room.id, room.screenShare, hideNotificationText])
+
+  useEffect(() => {
+    if (!pipSupported || pipWindow) return
+    const onHidden = () => { if (document.visibilityState === 'hidden') void openMiniWindow() }
+    document.addEventListener('visibilitychange', onHidden)
+    return () => document.removeEventListener('visibilitychange', onHidden)
+  }, [pipSupported, pipWindow])
 
   useEffect(() => {
     function updateFullscreen() { setTheatre(document.fullscreenElement === roomElement.current) }
@@ -175,17 +246,21 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
           {room.screenShare ? null : activePanel === 'youtube' ? <YouTubePlayer playback={playback} onLoadVideo={onLoadVideo} onCommand={onPlaybackCommand} onEnded={onPlaybackEnded} onBufferingChange={onBufferingChange} messagePopups={messagePopupsEnabled ? messagePopups : []} /> : <div className="room-idle-stage"><div className="idle-play-mark"><Play size={23} fill="currentColor" /></div><span className="panel-kicker">YOUR PRIVATE SCREEN</span><h1>Make it a movie night.</h1><p>Open YouTube together or share a screen with your friend.</p><MessagePopups messages={messagePopupsEnabled ? messagePopups : []} /></div>}
           {openError && <p className="room-error stage-error" role="alert">{openError}</p>}
         </div>
-        <div className="room-toolbar" aria-label="Room controls">
+      <div className="room-toolbar" aria-label="Room controls">
           {activePanel !== 'youtube' && <button className="toolbar-action primary-toolbar-action" type="button" onClick={() => { setOpenError(''); void onOpenYouTube().then((result) => { if (!result.ok) setOpenError(result.message) }) }} title="Open shared YouTube player"><Play size={16} fill="currentColor" /><span>Watch YouTube</span></button>}
           <span className="toolbar-portal-slot" ref={setShareTargetRef} />
           <span className="toolbar-portal-slot call-toolbar-slot" ref={setCallTargetRef} />
           <ReactionPicker compact onReact={(emoji) => { setReactionError(''); void onSendReaction(emoji).then((result) => { if (!result.ok) setReactionError(result.message) }) }} error={reactionError} />
           <button className={`toolbar-action popup-toggle${messagePopupsEnabled ? ' is-active' : ''}`} type="button" onClick={toggleMessagePopups} aria-label={messagePopupsEnabled ? 'Turn message popups off' : 'Turn message popups on'} aria-pressed={messagePopupsEnabled} title={messagePopupsEnabled ? 'Message popups on' : 'Message popups off'}>{messagePopupsEnabled ? <Bell size={16} /> : <BellOff size={16} />}<span>Popups {messagePopupsEnabled ? 'on' : 'off'}</span></button>
+          <button className={`toolbar-action popup-toggle${notificationsEnabled ? ' is-active' : ''}`} type="button" onClick={() => void toggleNotifications()} aria-pressed={notificationsEnabled} title="Notifications" aria-label={notificationsEnabled ? 'Turn notifications off' : 'Turn notifications on'}><Bell size={16} /><span>Notifications {notificationsEnabled ? 'on' : 'off'}</span></button>
+          {notificationsEnabled && <label className="toolbar-action"><input type="checkbox" checked={hideNotificationText} onChange={(event) => setHideNotificationText(event.target.checked)} />Hide text</label>}
+          {pipSupported && !pipWindow && <button className="toolbar-action" type="button" onClick={() => void openMiniWindow()} title="Open mini window"><PictureInPicture2 size={16} /><span>Mini window</span></button>}
           <button className={`toolbar-action theatre-action${theatre ? ' is-active' : ''}`} type="button" onClick={() => void toggleTheatre()} title={theatre ? 'Exit theatre mode (Esc)' : 'Theatre mode'} aria-label={theatre ? 'Exit theatre mode' : 'Theatre mode'} aria-pressed={theatre}><Expand size={16} /><span>{theatre ? 'Exit theatre' : 'Theatre'}</span></button>
         </div>
       </section>
-      <RoomSidePanel room={room} participantId={participantId} messages={messages} reactions={reactions} callSignals={callSignals} onSendChat={onSendChatMessage} typingNickname={typingNickname} onTypingChange={onTypingChange} getIceServers={onGetCallIceServers} sendSignal={onSendCallSignal} updateMediaState={onUpdateCallMediaState} controlsTarget={callTarget} collapsed={collapsed} onToggleCollapse={() => setCollapsed((value) => !value)} onAddQueue={onAddQueue} onRemoveQueue={onRemoveQueue} isHost={isHost} />
+      <RoomSidePanel room={room} participantId={participantId} messages={messages} reactions={reactions} callSignals={callSignals} onSendChat={onSendChatMessage} typingNickname={typingNickname} onTypingChange={onTypingChange} getIceServers={onGetCallIceServers} sendSignal={onSendCallSignal} updateMediaState={onUpdateCallMediaState} controlsTarget={callTarget} miniTilesTarget={miniTilesTarget} collapsed={collapsed} onToggleCollapse={() => setCollapsed((value) => !value)} onAddQueue={onAddQueue} onRemoveQueue={onRemoveQueue} isHost={isHost} />
     </div>
+    {pipWindow && createPortal(<main className="mini-window"><header><strong>TeleCast mini</strong><button type="button" onClick={() => window.focus()}>Return to TeleCast</button></header><div className="mini-ping">Ping <span className={myPingMs === null ? 'is-measuring' : myPingMs < 100 ? 'is-good' : myPingMs <= 250 ? 'is-warn' : 'is-bad'}>{myPingMs === null ? '…' : `${myPingMs} ms`}</span></div><div className="mini-controls"><button type="button" onClick={() => window.dispatchEvent(new CustomEvent('telecast-mini-media', { detail: 'microphone' }))}>Mic</button><button type="button" onClick={() => window.dispatchEvent(new CustomEvent('telecast-mini-media', { detail: 'camera' }))}>Camera</button><button type="button" onClick={() => setMiniExpanded((value) => !value)}>{miniExpanded ? 'Compact' : 'Expand'}</button></div>{miniExpanded && <div className="mini-tiles" ref={setMiniTilesTarget} />}<ol className="mini-messages">{messages.slice(-8).map((message) => <li key={message.id}><strong>{message.senderNickname}</strong> {message.text}</li>)}{reactions.slice(-5).map((reaction) => <li key={reaction.id}><strong>{reaction.senderNickname}</strong> {reaction.emoji}</li>)}</ol>{miniExpanded && <><form onSubmit={(event) => { event.preventDefault(); if (miniDraft.trim()) void onSendChatMessage(miniDraft).then((result) => { if (result.ok) setMiniDraft('') }) }}><input aria-label="Write a chat message" value={miniDraft} onChange={(event) => setMiniDraft(event.target.value)} placeholder="Message" /><button type="submit">Send</button></form><div className="mini-reactions">{REACTION_OPTIONS.map((emoji) => <button key={emoji} type="button" onClick={() => void onSendReaction(emoji)}>{emoji}</button>)}</div></>}</main>, pipWindow.document.body)}
     {error && <div className="room-shell-error" role="alert"><span>{error}</span>{connectionState === 'reconnecting' && <button type="button" onClick={onRetryConnection}>Retry</button>}</div>}
   </main>
 }
