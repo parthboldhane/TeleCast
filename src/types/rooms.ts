@@ -11,6 +11,7 @@ export type RoomParticipant = {
 export type QueueItem = { id: string; videoId: string; url: string; addedBy: string; nickname: string; createdAt: number }
 
 export type ParticipantMediaState = { microphone: boolean; camera: boolean }
+export type RoomCapacity = 2 | 5
 
 export type RoomSnapshot = {
   id: string
@@ -77,6 +78,7 @@ export type RoomNotice = {
 export type RoomErrorCode =
   | 'invalid-nickname'
   | 'invalid-participant-id'
+  | 'invalid-room-capacity'
   | 'invalid-room-code'
   | 'invalid-room-id'
   | 'room-invalid'

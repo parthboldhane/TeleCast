@@ -17,7 +17,7 @@ function connect(url: string) {
 }
 function request<T>(socket: Client, event: string, payload: unknown) { return socket.timeout(2_000).emitWithAck(event, payload) as Promise<RoomResult<T>> }
 async function start(options: { queueRateLimitMax?: number } = {}): Promise<Server> {
-  const server = createRoomServer({ allowedOrigins: [ORIGIN], capacity: 2, ...options })
+  const server = createRoomServer({ allowedOrigins: [ORIGIN], ...options })
   server.httpServer.listen(0, '127.0.0.1')
   await once(server.httpServer, 'listening')
   const address = server.httpServer.address()

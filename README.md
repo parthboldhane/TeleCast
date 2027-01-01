@@ -2,7 +2,7 @@
 
 Turning Distance into Togetherness.
 
-TeleCast is a watch-together app with nickname entry, in-memory rooms, invitation links, participant presence, shared YouTube playback, and WebRTC screen sharing.
+TeleCast is a watch-together app with nickname entry, in-memory rooms for two or five people, invitation links, participant presence, shared YouTube playback, and WebRTC screen sharing.
 
 ## Requirements
 
@@ -44,7 +44,6 @@ Set these environment variables before starting the server:
 | --- | --- | --- |
 | `PORT` | `3001` | HTTP and Socket.IO server port |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed frontend origins |
-| `ROOM_CAPACITY` | `2` | Maximum participants per room |
 | `ROOM_EMPTY_TTL_MS` | `1800000` | How long an empty room remains joinable |
 | `ROOM_RECONNECT_GRACE_MS` | `15000` | Reconnect window before a disconnected participant is removed |
 | `NODE_VERSION` | `22` in `render.yaml` | Node.js version used by Render |
@@ -71,7 +70,7 @@ For local development, copy `.env.example` to `.env` if you want to set `VITE_SE
 
 ## YouTube playback
 
-Either room participant can paste a YouTube watch, `youtu.be`, Shorts, or embed URL. The server validates the URL and video ID, then stores the shared play, pause, and seek state in memory. The YouTube IFrame Player API loads the video in each participant's browser. Volume and mute are local to each browser. Some videos disable embedding, and browsers may block automatic playback; the room shows an error or a **Click to sync** button in those cases.
+Any room participant can paste a YouTube watch, `youtu.be`, Shorts, or embed URL. The server validates the URL and video ID, then stores the shared play, pause, and seek state in memory. The YouTube IFrame Player API loads the video in each participant's browser. Volume and mute are local to each browser. Some videos disable embedding, and browsers may block automatic playback; the room shows an error or a **Click to sync** button in those cases.
 
 ## Screen sharing
 

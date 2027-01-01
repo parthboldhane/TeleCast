@@ -23,7 +23,7 @@ function request<T>(socket: Client, event: string, payload: unknown): Promise<Ro
 }
 
 async function startServer() {
-  const server = createRoomServer({ allowedOrigins: [ORIGIN], capacity: 2 })
+  const server = createRoomServer({ allowedOrigins: [ORIGIN] })
   server.httpServer.listen(0, '127.0.0.1')
   await once(server.httpServer, 'listening')
   const address = server.httpServer.address()

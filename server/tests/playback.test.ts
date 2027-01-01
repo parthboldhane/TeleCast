@@ -53,7 +53,7 @@ function waitForYouTubePanel(socket: Client) {
 }
 
 test('members share validated video and latest playback commands with late joiners', async () => {
-  const server = createRoomServer({ allowedOrigins: [ORIGIN], capacity: 3 })
+  const server = createRoomServer({ allowedOrigins: [ORIGIN] })
   server.httpServer.listen(0, '127.0.0.1')
   await once(server.httpServer, 'listening')
   const address = server.httpServer.address()
@@ -63,7 +63,7 @@ test('members share validated video and latest playback commands with late joine
     const host = await connect(`http://127.0.0.1:${address.port}`)
     clients.push(host)
     const hostId = 'a96e7b78-2417-4e3d-9ea6-23d785225a18'
-    const created = await request<{ room: RoomSnapshot; hostToken: string }>(host, 'room:create', { participantId: hostId, nickname: 'Host' })
+    const created = await request<{ room: RoomSnapshot; hostToken: string }>(host, 'room:create', { participantId: hostId, nickname: 'Host', capacity: 5 })
     assert.equal(created.ok, true)
     if (!created.ok) return
 

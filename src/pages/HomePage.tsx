@@ -4,6 +4,8 @@ import { Brand } from '../components/Brand'
 import { FeatureCard } from '../components/FeatureCard'
 import { FilmStripGreeting } from '../components/FilmStripGreeting'
 import { JoinRoomDialog } from '../components/JoinRoomDialog'
+import { CreateRoomDialog } from '../components/CreateRoomDialog'
+import type { RoomCapacity } from '../types/rooms'
 import { TheatreBackdrop } from '../components/TheatreBackdrop'
 
 type HomePageProps = {
@@ -13,7 +15,7 @@ type HomePageProps = {
   inviteCode: string
   onEditNickname: () => void
   onLogout: () => void
-  onCreateRoom: () => void
+  onCreateRoom: (capacity: RoomCapacity) => Promise<boolean>
   onJoinRoom: (code: string) => Promise<boolean>
   onRetryInvite: () => void
   onClearError: () => void
@@ -21,6 +23,7 @@ type HomePageProps = {
 
 export function HomePage({ nickname, busy, error, inviteCode, onEditNickname, onLogout, onCreateRoom, onJoinRoom, onRetryInvite, onClearError }: HomePageProps) {
   const [joinDialogOpen, setJoinDialogOpen] = useState(false)
+  const [createDialogOpen, setCreateDialogOpen] = useState(false)
 
   return (
     <main className="home-shell home-theatre">
@@ -50,11 +53,12 @@ export function HomePage({ nickname, busy, error, inviteCode, onEditNickname, on
         </div>
         {error && <div className="home-error" role="alert"><span>{error}</span>{inviteCode && <button type="button" disabled={busy} onClick={onRetryInvite}>Retry invite</button>}<button type="button" onClick={onClearError}>Dismiss</button></div>}
         <div className="feature-grid">
-          <FeatureCard kind="create" title="Create a room" description="Start a watch party and bring your favorite people along." disabled={busy} onClick={onCreateRoom} />
+          <FeatureCard kind="create" title="Create a room" description="Start a watch party and bring your favorite people along." disabled={busy} onClick={() => { onClearError(); setCreateDialogOpen(true) }} />
           <FeatureCard kind="join" title="Join a room" description="Have an invite code? We’ll find your friend’s room." disabled={busy} onClick={() => { onClearError(); setJoinDialogOpen(true) }} />
         </div>
         <p className="coming-note"><ArrowUpRight size={15} /> Room codes keep your movie night between friends.</p>
       </section>
+      <CreateRoomDialog open={createDialogOpen} busy={busy} error={error} onClose={() => setCreateDialogOpen(false)} onCreate={onCreateRoom} />
       <JoinRoomDialog open={joinDialogOpen} busy={busy} error={error} onClose={() => setJoinDialogOpen(false)} onJoin={onJoinRoom} />
       <footer className="home-footer"><Brand compact /><span>Turning Distance into Togetherness.</span><span>© 2026 TELECAST</span></footer>
     </main>

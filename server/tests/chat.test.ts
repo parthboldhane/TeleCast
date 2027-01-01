@@ -23,7 +23,7 @@ function request<T>(socket: Client, event: string, payload: unknown): Promise<Ro
   return socket.timeout(2_000).emitWithAck(event, payload) as Promise<RoomResult<T>>
 }
 
-async function startServer(options: { chatRateLimitMax?: number; chatRateLimitWindowMs?: number; capacity?: number } = {}) {
+async function startServer(options: { chatRateLimitMax?: number; chatRateLimitWindowMs?: number } = {}) {
   const server = createRoomServer({ allowedOrigins: [ORIGIN], ...options })
   server.httpServer.listen(0, '127.0.0.1')
   await once(server.httpServer, 'listening')
@@ -84,12 +84,12 @@ test('chat uses room-session identity, broadcasts plain messages, and validates 
 })
 
 test('chat history is capped at 100 and included once for late joiners and reconnects', async () => {
-  const server = await startServer({ chatRateLimitMax: 200, capacity: 3 })
+  const server = await startServer({ chatRateLimitMax: 200 })
   const clients: Client[] = []
   try {
     const host = await connect(server.url)
     clients.push(host)
-    const created = await request<{ room: RoomSnapshot; hostToken: string }>(host, 'room:create', { participantId: hostId, nickname: 'Host' })
+    const created = await request<{ room: RoomSnapshot; hostToken: string }>(host, 'room:create', { participantId: hostId, nickname: 'Host', capacity: 5 })
     assert.equal(created.ok, true)
     if (!created.ok) return
     const guest = await connect(server.url)

@@ -43,7 +43,7 @@ export function RoomSidePanel(props: RoomSidePanelProps) {
     else setUnread(0)
   }, [props.messages, props.participantId, props.collapsed, tab])
 
-  return <aside className={`room-side-panel${props.collapsed ? ' is-collapsed' : ''}`} aria-label="Room side panel">
+  return <aside className={`room-side-panel${props.room.participants.length >= 3 ? ' has-many-participants' : ''}${props.collapsed ? ' is-collapsed' : ''}`} aria-label="Room side panel">
     <button className="side-panel-collapse" type="button" onClick={props.onToggleCollapse} aria-label={props.collapsed ? 'Expand side panel' : 'Collapse side panel'} title={props.collapsed ? 'Expand panel' : 'Collapse panel'}>
       {props.collapsed ? <PanelRightOpen size={17} /> : <PanelRightClose size={17} />}
       {props.collapsed && unread > 0 && <span className="side-unread">{unread > 99 ? '99+' : unread}</span>}

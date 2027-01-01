@@ -74,6 +74,7 @@ export type RoomNotice = {
 export type RoomErrorCode =
   | 'invalid-nickname'
   | 'invalid-participant-id'
+  | 'invalid-room-capacity'
   | 'invalid-room-code'
   | 'invalid-room-id'
   | 'room-invalid'
@@ -139,7 +140,6 @@ type Ack<T> = (result: RoomResult<T>) => void
 
 export type RoomServerOptions = {
   allowedOrigins?: string[]
-  capacity?: number
   emptyRoomTtlMs?: number
   reconnectGraceMs?: number
   chatRateLimitMax?: number
@@ -251,7 +251,6 @@ export function createRoomServer(options: RoomServerOptions = {}) {
   const allowedOrigins = new Set(
     options.allowedOrigins ?? (process.env.CORS_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173').split(',').map((origin) => origin.trim()).filter(Boolean),
   )
-  const capacity = options.capacity ?? positiveInteger(process.env.ROOM_CAPACITY, DEFAULT_ROOM_CAPACITY)
   const emptyRoomTtlMs = options.emptyRoomTtlMs ?? positiveInteger(process.env.ROOM_EMPTY_TTL_MS, DEFAULT_EMPTY_ROOM_TTL_MS)
   const reconnectGraceMs = options.reconnectGraceMs ?? positiveInteger(process.env.ROOM_RECONNECT_GRACE_MS, DEFAULT_RECONNECT_GRACE_MS)
   const chatRateLimitMax = options.chatRateLimitMax ?? 5
@@ -411,6 +410,9 @@ export function createRoomServer(options: RoomServerOptions = {}) {
         return ack?.(failure(code, code === 'invalid-nickname' ? 'Enter a valid nickname up to 32 characters long.' : 'A valid participant ID is required.'))
       }
       if (socket.data.roomId) return ack?.(failure('already-in-room', 'Leave your current room before creating another.'))
+      const requestedCapacity = isRecord(input) && Object.prototype.hasOwnProperty.call(input, 'capacity') ? input.capacity : DEFAULT_ROOM_CAPACITY
+      if (requestedCapacity !== 2 && requestedCapacity !== 5) return ack?.(failure('invalid-room-capacity', 'Choose a room size of 2 or 5 people.'))
+      const capacity = requestedCapacity
 
       let code = makeRoomCode()
       cleanHistory()

@@ -107,7 +107,7 @@ export default function App() {
   }
 
   if (roomSession.unavailable) {
-    return <RoomUnavailablePage message={roomSession.unavailable.message} onCreateRoom={() => void roomSession.createRoom()} />
+    return <RoomUnavailablePage message={roomSession.unavailable.message} busy={roomSession.busy} error={roomSession.error} onCreateRoom={roomSession.createRoom} onClearError={roomSession.clearError} />
   }
 
   if (invitePending) {
@@ -125,7 +125,7 @@ export default function App() {
         clearNickname()
         window.location.assign('/')
       }}
-      onCreateRoom={() => void roomSession.createRoom()}
+      onCreateRoom={roomSession.createRoom}
       onJoinRoom={roomSession.joinRoom}
       onRetryInvite={() => {
         if (!route.hasInvite) return

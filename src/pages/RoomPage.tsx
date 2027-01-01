@@ -96,9 +96,16 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
   const setShareTargetRef = useCallback((node: HTMLSpanElement | null) => setShareTarget(node), [])
   const setCallTargetRef = useCallback((node: HTMLSpanElement | null) => setCallTarget(node), [])
   const isHost = room.participants.some((participant) => participant.id === participantId && participant.isHost)
-  const friend = room.participants.find((participant) => participant.id !== participantId)
-  const friendStatus = friend ? !friend.connected ? 'Friend disconnected' : friend.buffering ? 'Friend buffering' : 'Friend connected' : 'Waiting for friend'
-  const friendStatusKind = friend ? !friend.connected ? 'is-disconnected' : friend.buffering ? 'is-buffering' : 'is-connected' : 'is-waiting'
+  const otherParticipants = room.participants.filter((participant) => participant.id !== participantId)
+  const friend = otherParticipants[0]
+  const connectedOthers = otherParticipants.filter((participant) => participant.connected).length
+  const hasManyParticipants = room.participants.length >= 3
+  const friendStatus = hasManyParticipants
+    ? `${connectedOthers}/${otherParticipants.length} others connected`
+    : friend ? !friend.connected ? 'Friend disconnected' : friend.buffering ? 'Friend buffering' : 'Friend connected' : 'Waiting for friend'
+  const friendStatusKind = hasManyParticipants
+    ? connectedOthers === otherParticipants.length ? 'is-connected' : connectedOthers > 0 ? 'is-buffering' : 'is-disconnected'
+    : friend ? !friend.connected ? 'is-disconnected' : friend.buffering ? 'is-buffering' : 'is-connected' : 'is-waiting'
   const inviteLink = createRoomInvitationUrl(window.location.origin, room.code)
   const pipSupported = typeof window !== 'undefined' && 'documentPictureInPicture' in window
 
@@ -249,7 +256,7 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
         </div>
         <div className={`connection-pill ${connectionState}`} aria-live="polite">{connectionState === 'reconnecting' ? <Skeleton className="connection-skeleton" /> : <span className="connection-dot" />}{connectionState === 'connected' ? 'Connected' : connectionState === 'reconnecting' ? 'Reconnecting' : 'Offline'}{connectionState === 'reconnecting' && <button type="button" className="connection-retry" onClick={onRetryConnection}>Retry</button>}</div>
         <span className={`friend-status ${friendStatusKind}`} aria-live="polite">{friendStatus}</span>
-        <div className="ping-summary" title={`${friendStatus}; your ping ${myPingMs === null ? 'measuring' : `${myPingMs} ms`}; friend's ping ${friend?.pingMs === null || friend?.pingMs === undefined ? 'measuring' : `${friend.pingMs} ms`}`}><span className={`ping-value ${connectionState !== 'connected' || myPingMs === null ? 'is-measuring' : myPingMs < 100 ? 'is-good' : myPingMs <= 250 ? 'is-warn' : 'is-bad'}`}>{connectionState !== 'connected' ? 'You: offline' : `You: ${myPingMs === null ? 'measuring' : `${myPingMs} ms`}`}</span><span className={`ping-value ${!friend?.connected ? friend ? 'is-bad' : 'is-measuring' : friend.pingMs === null ? 'is-measuring' : friend.pingMs < 100 ? 'is-good' : friend.pingMs <= 250 ? 'is-warn' : 'is-bad'}`}>{friend ? !friend.connected ? 'Friend: disconnected' : `Friend: ${friend.pingMs === null ? 'measuring' : `${friend.pingMs} ms`}` : 'Friend: waiting'}</span></div>
+        <div className="ping-summary" title={hasManyParticipants ? `${connectedOthers} of ${otherParticipants.length} other participants connected; your ping ${myPingMs === null ? 'measuring' : `${myPingMs} ms`}` : `${friendStatus}; your ping ${myPingMs === null ? 'measuring' : `${myPingMs} ms`}; friend's ping ${friend?.pingMs === null || friend?.pingMs === undefined ? 'measuring' : `${friend.pingMs} ms`}`}><span className={`ping-value ${connectionState !== 'connected' || myPingMs === null ? 'is-measuring' : myPingMs < 100 ? 'is-good' : myPingMs <= 250 ? 'is-warn' : 'is-bad'}`}>{connectionState !== 'connected' ? 'You: offline' : `You: ${myPingMs === null ? 'measuring' : `${myPingMs} ms`}`}</span>{hasManyParticipants ? <span className={`ping-value ${connectedOthers === otherParticipants.length ? 'is-good' : 'is-warn'}`}>Peers: {connectedOthers}/{otherParticipants.length}</span> : <span className={`ping-value ${!friend?.connected ? friend ? 'is-bad' : 'is-measuring' : friend.pingMs === null ? 'is-measuring' : friend.pingMs < 100 ? 'is-good' : friend.pingMs <= 250 ? 'is-warn' : 'is-bad'}`}>{friend ? !friend.connected ? 'Friend: disconnected' : `Friend: ${friend.pingMs === null ? 'measuring' : `${friend.pingMs} ms`}` : 'Friend: waiting'}</span>}</div>
         {isHost && <button className="room-top-action close-top-action" type="button" disabled={busy} onClick={onClose} title="Close room" aria-label="Close room"><X size={15} /><span>Close</span></button>}
         <button className="room-top-action leave-top-action" type="button" disabled={busy} onClick={onLeave} title="Leave room" aria-label="Leave room"><DoorOpen size={15} /><span>Leave</span></button>
       </div>
@@ -258,7 +265,7 @@ export function RoomPage({ room, participantId, notices, error, busy, connection
       <section className="room-stage-column" aria-label="Shared media">
         <div className={`room-media-stage${room.screenShare ? ' stage-is-sharing' : ''}${activePanel === 'youtube' ? ' stage-youtube-open' : ''}`}>
           <ScreenSharePanel room={room} participantId={participantId} signals={screenSignals} reactions={reactions} messagePopups={messagePopupsEnabled ? messagePopups : []} onStart={onStartScreenShare} onStop={onStopScreenShare} getIceServers={getScreenShareIceServers} sendSignal={sendScreenShareSignal} controlTarget={shareTarget} />
-          {room.screenShare ? null : activePanel === 'youtube' ? <YouTubePlayer playback={playback} onLoadVideo={onLoadVideo} onCommand={onPlaybackCommand} onEnded={onPlaybackEnded} onBufferingChange={onBufferingChange} messagePopups={messagePopupsEnabled ? messagePopups : []} /> : <div className="room-idle-stage"><div className="idle-play-mark"><Play size={23} fill="currentColor" /></div><span className="panel-kicker">YOUR PRIVATE SCREEN</span><h1>Make it a movie night.</h1><p>Open YouTube together or share a screen with your friend.</p><MessagePopups messages={messagePopupsEnabled ? messagePopups : []} /></div>}
+          {room.screenShare ? null : activePanel === 'youtube' ? <YouTubePlayer playback={playback} onLoadVideo={onLoadVideo} onCommand={onPlaybackCommand} onEnded={onPlaybackEnded} onBufferingChange={onBufferingChange} messagePopups={messagePopupsEnabled ? messagePopups : []} /> : <div className="room-idle-stage"><div className="idle-play-mark"><Play size={23} fill="currentColor" /></div><span className="panel-kicker">YOUR PRIVATE SCREEN</span><h1>Make it a movie night.</h1><p>{room.capacity === 2 ? 'Open YouTube together or share a screen with your friend.' : 'Open YouTube together or share a screen with everyone.'}</p><MessagePopups messages={messagePopupsEnabled ? messagePopups : []} /></div>}
           {openError && <p className="room-error stage-error" role="alert">{openError}</p>}
         </div>
       <div className="room-toolbar" aria-label="Room controls">

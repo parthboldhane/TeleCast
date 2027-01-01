@@ -511,6 +511,20 @@ h1, h2, p { margin-top: 0; }
 .room-dialog input:focus { border-color: #7a94ee; box-shadow: 0 0 0 3px rgba(109, 136, 232, .13); }
 .room-dialog .primary-button { margin-top: 2px; }
 .room-dialog .primary-button:disabled { opacity: .65; cursor: wait; }
+.create-room-dialog { width: min(100%, 500px); }
+.room-size-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; margin: 20px 0 16px; padding: 0; border: 0; }
+.room-size-choice.feature-card { min-width: 0; min-height: 155px; align-items: center; padding: 12px 10px; text-align: center; }
+.room-size-choice.feature-card:hover { transform: translateY(-2px); }
+.room-size-choice.feature-card.is-selected { border-color: rgba(139, 160, 240, .65); background: linear-gradient(142deg, rgba(35, 47, 78, .96), rgba(17, 25, 45, .98)); box-shadow: 0 0 0 2px rgba(119, 145, 235, .13); }
+.room-size-choice input { position: absolute; top: 10px; right: 10px; width: 17px; height: 17px; margin: 0; padding: 0; border: 0; background: transparent; accent-color: #849cff; text-transform: none; letter-spacing: normal; font: inherit; }
+.room-size-choice:focus-within { outline: 2px solid #9bb3ff; outline-offset: 3px; }
+.room-size-illustration { width: min(100%, 126px); height: 64px; object-fit: contain; }
+.room-size-choice .feature-card-title { margin: 3px 0 2px; font-size: 15px; }
+.room-size-choice .feature-card-description { max-width: none; margin: 0; font-size: 10px; line-height: 1.4; }
+.create-room-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.create-room-actions .cancel-button { min-height: 43px; margin: 0; padding: 0 12px; }
+.create-room-actions .primary-button { width: auto; min-height: 43px; flex: 1; }
+.create-room-dialog .form-error { margin: 0 0 12px; }
 .room-content { width: min(1040px, calc(100% - 96px)); margin: auto; padding: 64px 0 105px; position: relative; z-index: 1; }
 .room-heading { display: flex; justify-content: space-between; align-items: end; gap: 30px; margin-bottom: 30px; }
 .room-heading h1 { font: 600 clamp(38px, 4.7vw, 56px)/1.15 Manrope, sans-serif; letter-spacing: -3px; margin: 22px 0 9px; }
@@ -748,6 +762,11 @@ h1, h2, p { margin-top: 0; }
   .home-greeting h1 { font-size: 43px; }
   .room-heading h1 { font-size: 38px; }
   .room-dialog { padding: 27px 22px 23px; }
+  .room-size-options { gap: 8px; margin-top: 16px; }
+  .room-size-choice.feature-card { min-height: 142px; padding: 12px 6px; }
+  .room-size-illustration { height: 54px; }
+  .room-size-choice .feature-card-title { font-size: 13px; }
+  .room-size-choice .feature-card-description { font-size: 9px; }
   .youtube-url-form { flex-direction: column; }
   .youtube-url-form button { width: 100%; }
   .playback-controls { grid-template-columns: 36px auto minmax(48px, 1fr) minmax(62px, 82px) 32px; gap: 6px; }
@@ -845,6 +864,9 @@ h1, h2, p { margin-top: 0; }
   .side-call-area .call-camera-off { font-size: 8px; }
   .side-call-area .call-avatar { width: 24px; height: 24px; font-size: 10px; }
   .side-call-area .call-error { margin: 4px 0 0; font-size: 9px; }
+  .room-side-panel.has-many-participants .side-call-area { max-height: 42%; flex: 0 1 42%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .room-side-panel.has-many-participants .side-call-area .voice-call-panel { max-height: none; overflow: visible; }
+  .room-side-panel.has-many-participants .call-tile-grid.has-many-participants { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .side-tabs { min-height: 37px; flex: 0 0 37px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px 7px 0; border-top: 1px solid rgba(165,180,230,.08); }
   .side-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #818da7; font-size: 10px; cursor: pointer; }
   .side-tabs button.is-active { border-bottom-color: #849cff; color: #dce4ff; }
@@ -898,6 +920,9 @@ h1, h2, p { margin-top: 0; }
   .side-call-area .voice-call-heading { margin: 0 0 8px; }
   .side-call-area .voice-call-heading h2 { font-size: 13px; }
   .side-call-area .voice-call-encryption, .side-call-area .call-privacy-note, .side-call-area .call-controls { display: none; }
+  .room-side-panel.has-many-participants .side-call-area { max-height: 56vh; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .room-side-panel.has-many-participants .side-call-area .voice-call-panel { max-height: none; overflow: visible; }
+  .room-side-panel.has-many-participants .call-tile-grid.has-many-participants { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .side-tabs { min-height: 40px; flex: 0 0 40px; display: grid; grid-template-columns: 1fr 1fr; padding: 3px 8px 0; border-top: 1px solid rgba(165,180,230,.08); }
   .side-tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; color: #8792aa; }
   .side-tabs button.is-active { border-bottom-color: #849cff; color: #dce4ff; }

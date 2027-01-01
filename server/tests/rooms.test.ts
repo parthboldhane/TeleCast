@@ -45,7 +45,7 @@ function waitForEvent<T>(socket: Client, event: string, predicate: (value: T) =>
   })
 }
 
-async function startServer(options: { capacity?: number; emptyRoomTtlMs?: number; reconnectGraceMs?: number } = {}) {
+async function startServer(options: { emptyRoomTtlMs?: number; reconnectGraceMs?: number } = {}) {
   const server = createRoomServer({ allowedOrigins: [ALLOWED_ORIGIN], ...options })
   server.httpServer.listen(0, '127.0.0.1')
   await once(server.httpServer, 'listening')
@@ -60,7 +60,7 @@ async function stopServer(server: Awaited<ReturnType<typeof startServer>>, clien
 }
 
 test('two clients create, join, reconnect, and enforce creator-only close', async () => {
-  const server = await startServer({ capacity: 2, reconnectGraceMs: 700 })
+  const server = await startServer({ reconnectGraceMs: 700 })
   const clients: Client[] = []
   try {
     const host = await connectClient(server.url)
@@ -158,7 +158,7 @@ test('two clients create, join, reconnect, and enforce creator-only close', asyn
 })
 
 test('refreshing with the same participant ID reclaims the existing room slot', async () => {
-  const server = await startServer({ capacity: 2 })
+  const server = await startServer()
   const clients: Client[] = []
   try {
     const original = await connectClient(server.url)

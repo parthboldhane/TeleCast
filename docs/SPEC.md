@@ -7,7 +7,7 @@ Project Feature Specification — Version 1.0
 
 # Project Overview
 
-TeleCast is a private watch-together platform that lets friends watch movies and web series remotely, synchronize playback, share screens, and communicate in real time. The initial version is intended primarily for two friends, with an architecture that can support more participants later.
+TeleCast is a private watch-together platform that lets friends watch movies and web series remotely, synchronize playback, share screens, and communicate in real time. Hosts can create rooms for two or five people.
 
 
 # 1. User Entry and Nickname
@@ -30,6 +30,8 @@ TeleCast is a private watch-together platform that lets friends watch movies and
 # 3. Create Room
 
 - Generate a unique room ID when a user creates a room.
+- Let the host choose a room size of two or five people before creation.
+- Enforce the selected room size on the server when participants join.
 - Automatically add the creator to the room.
 - Generate a shareable invitation link and a short room code.
 - Provide a copy-link action and allow sharing through the device's available share options.
@@ -51,14 +53,14 @@ TeleCast is a private watch-together platform that lets friends watch movies and
 - Load the video using the YouTube IFrame Player API.
 - Show the video within the TeleCast room.
 - Support individual videos first; playlist support can be considered later.
-- Allow either participant to select or change the video.
+- Allow any participant to select or change the video.
 - Handle unavailable, private, age-restricted, or embedding-disabled videos with a clear message.
 
 # 6. Two-Way Playback Controls
 
-- Both participants can play, pause, resume, seek forward, and seek backward.
-- Both participants can select or change the current video.
-- Broadcast playback commands and playback position to the other participant in real time.
+- All participants can play, pause, resume, seek forward, and seek backward.
+- All participants can select or change the current video.
+- Broadcast playback commands and playback position to the room in real time.
 - Use a shared playback state and prevent synchronization events from triggering feedback loops.
 - Apply a clear conflict rule when commands happen at nearly the same time, such as accepting the latest valid command.
 - Periodically compare playback positions and correct meaningful drift.
@@ -66,9 +68,9 @@ TeleCast is a private watch-together platform that lets friends watch movies and
 
 # 7. Screen Sharing
 
-- Allow either participant to start and stop screen sharing.
+- Allow any participant to start and stop screen sharing.
 - Offer browser-supported choices such as a browser tab, application window, or entire screen.
-- Show the shared screen to the other participant using WebRTC.
+- Show the shared screen to every other participant using WebRTC.
 - Display a clear sharing status and notify the room when sharing starts or stops.
 - Handle permission denial, browser limitations, and unexpected sharing termination.
 - Support shared-tab audio where the browser and selected source allow it.
@@ -93,10 +95,10 @@ TeleCast is a private watch-together platform that lets friends watch movies and
 # 10. Room and Participant Controls
 
 - Show the participant list and each participant's nickname.
-- Give both participants equal playback-control permissions by default.
+- Give all participants equal playback-control permissions by default.
 - Show who is currently sharing a screen.
 - Allow the room creator to close the room and optionally transfer room ownership.
-- Consider participant removal and room capacity controls if the project expands beyond two users.
+- Support the room capacity selected by the host, up to five participants.
 
 # 11. Interface and Reliability
 

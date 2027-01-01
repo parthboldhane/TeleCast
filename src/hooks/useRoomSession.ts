@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { io, type Socket } from 'socket.io-client'
-import type { CallSignalMessage, ChatMessage, ParticipantMediaState, PlaybackState, ReactionEmoji, ReactionEvent, RoomNotice, RoomResult, RoomSnapshot, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
+import type { CallSignalMessage, ChatMessage, ParticipantMediaState, PlaybackState, ReactionEmoji, ReactionEvent, RoomCapacity, RoomNotice, RoomResult, RoomSnapshot, ScreenShareSignalMessage, ScreenShareState } from '../types/rooms'
 import { clearRoomCodeFromUrl } from '../utils/roomLinks'
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL?.trim() || (import.meta.env.DEV ? 'http://localhost:3001' : '')
@@ -246,7 +246,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     return () => { active = false; window.clearInterval(timer) }
   }, [room?.id, connectionState, getSocket, participantId])
 
-  const createRoom = useCallback(async () => {
+  const createRoom = useCallback(async (capacity: RoomCapacity) => {
     const identity = identityRef.current
     if (!identity) {
       setError('Enter a nickname before creating a room.')
@@ -256,7 +256,7 @@ export function useRoomSession(nickname: string | null, participantId: string) {
     setError('')
     setUnavailable(null)
     try {
-      const result = await emitRequest<CreateRoomData>(getSocket(), 'room:create', identity)
+      const result = await emitRequest<CreateRoomData>(getSocket(), 'room:create', { ...identity, capacity })
       if (!result.ok) {
         setError(result.error.message)
         return false
