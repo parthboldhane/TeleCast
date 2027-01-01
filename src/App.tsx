@@ -11,7 +11,7 @@ import { RoomLoadingPage } from './pages/RoomLoadingPage'
 import { readRoomCodeFromUrl } from './utils/roomLinks'
 
 export default function App() {
-  const { nickname, saveNickname } = useNickname()
+  const { nickname, saveNickname, clearNickname } = useNickname()
   const participantId = useParticipantId()
   const [editing, setEditing] = useState(false)
   const route = useState(() => {
@@ -121,6 +121,10 @@ export default function App() {
       error={roomSession.error}
       inviteCode={route.hasInvite ? inviteCode || ' ' : ''}
       onEditNickname={() => setEditing(true)}
+      onLogout={() => {
+        clearNickname()
+        window.location.assign('/')
+      }}
       onCreateRoom={() => void roomSession.createRoom()}
       onJoinRoom={roomSession.joinRoom}
       onRetryInvite={() => {

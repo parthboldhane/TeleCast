@@ -10,25 +10,29 @@ type HomePageProps = {
   error: string
   inviteCode: string
   onEditNickname: () => void
+  onLogout: () => void
   onCreateRoom: () => void
   onJoinRoom: (code: string) => Promise<boolean>
   onRetryInvite: () => void
   onClearError: () => void
 }
 
-export function HomePage({ nickname, busy, error, inviteCode, onEditNickname, onCreateRoom, onJoinRoom, onRetryInvite, onClearError }: HomePageProps) {
+export function HomePage({ nickname, busy, error, inviteCode, onEditNickname, onLogout, onCreateRoom, onJoinRoom, onRetryInvite, onClearError }: HomePageProps) {
   const [joinDialogOpen, setJoinDialogOpen] = useState(false)
 
   return (
     <main className="home-shell">
       <header className="home-header">
         <Brand />
-        <button className="profile-button" type="button" onClick={onEditNickname}>
-          <span className="avatar" aria-hidden="true">{nickname.charAt(0).toUpperCase()}</span>
-          <span className="profile-name">{nickname}</span>
-          <Pencil size={14} aria-hidden="true" />
-          <span className="sr-only">Edit nickname</span>
-        </button>
+        <div className="profile-actions">
+          <button className="profile-button" type="button" onClick={onEditNickname}>
+            <span className="avatar" aria-hidden="true">{nickname.charAt(0).toUpperCase()}</span>
+            <span className="profile-name">{nickname}</span>
+            <Pencil size={14} aria-hidden="true" />
+            <span className="sr-only">Edit nickname</span>
+          </button>
+          <button className="logout-button" type="button" onClick={onLogout}>Log out</button>
+        </div>
       </header>
       <section className="home-content" aria-labelledby="home-title">
         <div className="home-greeting">

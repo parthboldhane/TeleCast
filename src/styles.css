@@ -456,9 +456,13 @@ h1, h2, p { margin-top: 0; }
 }
 
 .home-header { border-bottom: 1px solid var(--line); }
+.profile-actions { display: flex; align-items: center; gap: 8px; }
 .profile-button { display: flex; align-items: center; gap: 9px; padding: 6px 10px 6px 6px; border: 1px solid transparent; border-radius: 25px; background: transparent; color: #b5bbca; font-size: 12px; cursor: pointer; transition: background .2s, border-color .2s; }
 .profile-button:hover { background: rgba(137, 155, 220, .08); border-color: var(--line); }
 .profile-button > svg { color: #727c97; margin-left: 2px; }
+.logout-button { min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 18px; background: rgba(137, 155, 220, .04); color: #aab4cd; font-size: 11px; cursor: pointer; transition: background .2s, border-color .2s, color .2s; }
+.logout-button:hover { background: rgba(137, 155, 220, .1); border-color: rgba(165, 180, 230, .24); color: #e1e7fa; }
+.logout-button:focus-visible { outline: 2px solid #9bb3ff; outline-offset: 3px; }
 .avatar { width: 29px; height: 29px; display: grid; place-items: center; border-radius: 50%; background: linear-gradient(135deg, #607be0, #3c559f); color: white; font-weight: 700; font-size: 12px; }
 .home-content { width: min(960px, calc(100% - 96px)); margin: auto; padding: 82px 0 110px; position: relative; z-index: 1; }
 .home-greeting h1 { font: 600 clamp(42px, 5vw, 62px)/1.15 Manrope, sans-serif; letter-spacing: -3.6px; margin: 24px 0 10px; }

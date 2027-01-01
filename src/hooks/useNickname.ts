@@ -28,5 +28,9 @@ export function useNickname() {
     return true
   }
 
-  return { nickname, saveNickname }
+  function clearNickname() {
+    window.localStorage.removeItem(STORAGE_KEY)
+  }
+
+  return { nickname, saveNickname, clearNickname }
 }
