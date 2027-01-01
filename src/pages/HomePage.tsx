@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { ArrowUpRight, Clapperboard, Pencil, Sparkles } from 'lucide-react'
 import { Brand } from '../components/Brand'
 import { FeatureCard } from '../components/FeatureCard'
+import { FilmStripGreeting } from '../components/FilmStripGreeting'
 import { JoinRoomDialog } from '../components/JoinRoomDialog'
+import { TheatreBackdrop } from '../components/TheatreBackdrop'
 
 type HomePageProps = {
   nickname: string
@@ -21,7 +23,8 @@ export function HomePage({ nickname, busy, error, inviteCode, onEditNickname, on
   const [joinDialogOpen, setJoinDialogOpen] = useState(false)
 
   return (
-    <main className="home-shell">
+    <main className="home-shell home-theatre">
+      <TheatreBackdrop />
       <header className="home-header">
         <Brand />
         <div className="profile-actions">
@@ -37,7 +40,7 @@ export function HomePage({ nickname, busy, error, inviteCode, onEditNickname, on
       <section className="home-content" aria-labelledby="home-title">
         <div className="home-greeting">
           <div className="eyebrow"><span className="eyebrow-line" /> YOUR SHARED SCREEN STARTS HERE</div>
-          <h1 id="home-title">Hey, {nickname}<span className="greeting-period">.</span></h1>
+          <FilmStripGreeting nickname={nickname} />
           <p>There’s always room for one more on the couch.</p>
         </div>
         <div className="home-divider"><span /><Clapperboard size={17} /><span /></div>

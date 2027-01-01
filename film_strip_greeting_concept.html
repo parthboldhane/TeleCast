@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TeleCast — Rolling 35mm Film Canister Concept</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    .stage {
+      position: relative;
+      width: 100%;
+      padding: 24px 16px 20px;
+      border-radius: 10px;
+      background:
+        radial-gradient(ellipse 68% 82% at 50% 45%, rgba(37, 42, 50, 0.5) 0%, #101318 74%, #0c0e12 100%);
+      border: 1px solid #252A32;
+      overflow: hidden;
+    }
+
+    /* Faint simulated rolling credits peeking behind the translucent acetate & sprockets */
+    .ghost-credits {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      opacity: 0.24;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      font-size: 9.5px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #E9E9E7;
+      user-select: none;
+    }
+    .ghost-credits span { white-space: nowrap; }
+
+    .eyebrow {
+      position: relative;
+      z-index: 2;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.2em;
+      color: rgba(233, 233, 231, 0.74);
+      margin-bottom: 4px;
+    }
+    .eyebrow-dash {
+      width: 22px;
+      height: 1px;
+      background: rgba(233, 233, 231, 0.62);
+    }
+
+    .film-trigger {
+      position: relative;
+      z-index: 2;
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+      border-radius: 6px;
+      text-align: left;
+    }
+    .film-trigger.is-animating { cursor: default; }
+    .film-trigger:focus-visible {
+      outline: 1.5px solid #E9E9E7;
+      outline-offset: 4px;
+    }
+
+    .film-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      overflow: visible;
+    }
+
+    .sub-caption {
+      position: relative;
+      z-index: 2;
+      margin: 4px 0 0;
+      font-size: 12px;
+      color: rgba(233, 233, 231, 0.56);
+    }
+  </style>
+</head>
+<body class="bg-transparent text-[var(--foreground)] antialiased p-0 m-0">
+  <div class="py-2 space-y-2 min-w-0">
+    <!-- Compact control row -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--card-border)] text-xs">
+      <div class="flex items-center gap-2">
+        <span class="text-[var(--muted-foreground)]">Rolling 35mm canister · Click anywhere to replay</span>
+        <span class="text-[var(--muted-foreground)] opacity-50">|</span>
+        <button id="name-sam" type="button" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--secondary)] text-[var(--foreground)]">SAM</button>
+        <button id="name-alex" type="button" class="px-2 py-0.5 rounded border border-[var(--border)] bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]">ALEX</button>
+      </div>
+      <button id="btn-replay" type="button" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] hover:opacity-90">
+        Roll Again
+      </button>
+    </div>
+
+    <div class="stage">
+      <div class="ghost-credits" aria-hidden="true">
+        <span>DIRECTOR OF PHOTOGRAPHY &nbsp;&nbsp; SOREN LINDQVIST, ASC</span>
+        <span>PRODUCTION DESIGNER &nbsp;&nbsp; HANNAH TAKAHASHI</span>
+        <span>FILM EDITORS &nbsp;&nbsp; LUCAS MEYER · NADIA PATEL</span>
+        <span>NOAH STERLING · CAMILLE DUBOIS · KENJI SATO</span>
+      </div>
+
+      <div class="eyebrow">
+        <span class="eyebrow-dash"></span>
+        <span>YOUR SHARED SCREEN STARTS HERE</span>
+      </div>
+
+      <button id="film-trigger" type="button" class="film-trigger" aria-label="Hey, SAM. Click to rewind and roll the film strip again">
+        <svg id="film-svg" class="film-svg" viewBox="0 0 920 112" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Interactive rolling 35mm film strip and canister">
+          <defs>
+            <!-- Translucent smoked Charcoal/Slate acetate body matching reference -->
+            <linearGradient id="acetateBody" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#101318" stop-opacity="0.16" />
+              <stop offset="7%" stop-color="#101318" stop-opacity="0.82" />
+              <stop offset="44%" stop-color="#252A32" stop-opacity="0.72" />
+              <stop offset="80%" stop-color="#101318" stop-opacity="0.86" />
+              <stop offset="100%" stop-color="#101318" stop-opacity="0.96" />
+            </linearGradient>
+
+            <!-- Soft curved center gloss sheen -->
+            <radialGradient id="centerSheen" cx="46%" cy="54%" r="36%" fx="46%" fy="54%">
+              <stop offset="0%" stop-color="#E9E9E7" stop-opacity="0.18" />
+              <stop offset="55%" stop-color="#E9E9E7" stop-opacity="0.045" />
+              <stop offset="100%" stop-color="#101318" stop-opacity="0" />
+            </radialGradient>
+
+            <!-- Subtle vertical acetate gloss -->
+            <linearGradient id="verticalGloss" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stop-color="#E9E9E7" stop-opacity="0.14" />
+              <stop offset="20%" stop-color="#E9E9E7" stop-opacity="0.01" />
+              <stop offset="78%" stop-color="#101318" stop-opacity="0.22" />
+              <stop offset="100%" stop-color="#E9E9E7" stop-opacity="0.1" />
+            </linearGradient>
+
+            <!-- Left soft fade so the loose tail dissolves naturally -->
+            <linearGradient id="leftTailFade" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#000" stop-opacity="0" />
+              <stop offset="5.5%" stop-color="#fff" stop-opacity="1" />
+              <stop offset="100%" stop-color="#fff" stop-opacity="1" />
+            </linearGradient>
+            <mask id="tailFadeMask">
+              <rect x="0" y="0" width="920" height="112" fill="url(#leftTailFade)" />
+            </mask>
+
+            <!-- Pixel-locked dynamic clip-rect updated straight from canister X in rAF -->
+            <clipPath id="stripRollClip">
+              <rect id="strip-clip-rect" x="0" y="0" width="844" height="112" />
+            </clipPath>
+
+            <!-- Sprocket perforation cutout mask computed along exact S-curves -->
+            <mask id="sprocketMask">
+              <rect x="0" y="0" width="920" height="112" fill="#fff" />
+              <g id="sprocket-cutouts" fill="#000"></g>
+            </mask>
+
+            <!-- Brushed monochrome metallic 35mm canister (strict Charcoal / Slate / Ivory) -->
+            <linearGradient id="capMetal" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#101318" />
+              <stop offset="20%" stop-color="#252A32" />
+              <stop offset="40%" stop-color="#8c9197" />
+              <stop offset="51%" stop-color="#E9E9E7" />
+              <stop offset="63%" stop-color="#696e75" />
+              <stop offset="85%" stop-color="#252A32" />
+              <stop offset="100%" stop-color="#101318" />
+            </linearGradient>
+            <linearGradient id="cylinderBody" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#0b0d11" />
+              <stop offset="20%" stop-color="#252A32" />
+              <stop offset="38%" stop-color="#3a4049" />
+              <stop offset="50%" stop-color="#101318" />
+              <stop offset="78%" stop-color="#252A32" />
+              <stop offset="100%" stop-color="#0a0c10" />
+            </linearGradient>
+            <linearGradient id="rimHighlight" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#252A32" />
+              <stop offset="48%" stop-color="#E9E9E7" />
+              <stop offset="100%" stop-color="#252A32" />
+            </linearGradient>
+
+            <!-- Soft ivory text glow matching the reference screen projection -->
+            <filter id="softIvoryGlow" x="-12%" y="-45%" width="124%" height="190%">
+              <feGaussianBlur stdDeviation="2.6" result="b" />
+              <feMerge>
+                <feMergeNode in="b" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+
+            <filter id="canisterShadow" x="-30%" y="-20%" width="160%" height="140%">
+              <feDropShadow dx="-4" dy="3" stdDeviation="5" flood-color="#000000" flood-opacity="0.72" />
+            </filter>
+          </defs>
+
+          <!-- S-curved 35mm film strip unrolling smoothly behind the moving canister -->
+          <g clip-path="url(#stripRollClip)" mask="url(#tailFadeMask)">
+            <g mask="url(#sprocketMask)">
+              <!-- Main curved acetate ribbon -->
+              <path
+                d="M 10,22 C 180,29 310,13 475,18 C 630,23 730,10 850,19 L 850,91 C 730,82 630,96 475,90 C 310,85 180,99 10,92 Z"
+                fill="url(#acetateBody)"
+              />
+              <!-- Subtle film center bloom -->
+              <path
+                d="M 10,22 C 180,29 310,13 475,18 C 630,23 730,10 850,19 L 850,91 C 730,82 630,96 475,90 C 310,85 180,99 10,92 Z"
+                fill="url(#centerSheen)"
+              />
+              <!-- Subtle acetate vertical sheen -->
+              <path
+                d="M 10,22 C 180,29 310,13 475,18 C 630,23 730,10 850,19 L 850,91 C 730,82 630,96 475,90 C 310,85 180,99 10,92 Z"
+                fill="url(#verticalGloss)"
+              />
+              <!-- Faint internal frame dividers -->
+              <g id="frame-dividers" stroke="#E9E9E7" stroke-opacity="0.065" stroke-width="1"></g>
+            </g>
+
+            <!-- Sprocket bevel rims -->
+            <g id="sprocket-rims" fill="none" stroke="#E9E9E7" stroke-opacity="0.14" stroke-width="0.6"></g>
+
+            <!-- Crisp ivory top & bottom edges hugging the S-curve -->
+            <path
+              id="top-edge"
+              d="M 10,22 C 180,29 310,13 475,18 C 630,23 730,10 850,19"
+              fill="none"
+              stroke="#E9E9E7"
+              stroke-opacity="0.34"
+              stroke-width="1"
+            />
+            <path
+              id="bot-edge"
+              d="M 10,92 C 180,99 310,85 475,90 C 630,96 730,82 850,91"
+              fill="none"
+              stroke="#E9E9E7"
+              stroke-opacity="0.28"
+              stroke-width="1"
+            />
+
+            <!-- Subtle photographic edge codes -->
+            <text x="72" y="32" fill="#E9E9E7" fill-opacity="0.38" font-family="ui-monospace, monospace" font-size="6.4" letter-spacing="1.4">TELECAST 400 · 35MM</text>
+            <text x="652" y="83" fill="#E9E9E7" fill-opacity="0.32" font-family="ui-monospace, monospace" font-size="6" letter-spacing="1.2">12A  ▸  13A  ▸  14A</text>
+
+            <!-- Dynamic greeting left-aligned inside the curved strip matching the reference -->
+            <text
+              id="greeting-label"
+              x="76"
+              y="69"
+              fill="#E9E9E7"
+              filter="url(#softIvoryGlow)"
+              font-family="'Segoe UI', system-ui, sans-serif"
+              font-size="35"
+              font-weight="600"
+              letter-spacing="4.2"
+              opacity="1"
+            >HEY, SAM .</text>
+          </g>
+
+          <!-- Physically rolling 35mm film canister: starts left, rolls RIGHT unrolling film, parks on RIGHT -->
+          <g id="film-canister" transform="translate(842, 0)" filter="url(#canisterShadow)">
+            <!-- Velvet light-trap lip where film emerges -->
+            <rect x="-2" y="17" width="8" height="76" rx="1.5" fill="#080a0d" />
+            <line x1="2" y1="18" x2="2" y2="92" stroke="#E9E9E7" stroke-opacity="0.22" stroke-width="0.7" />
+            <!-- Top rotating spindle knob -->
+            <g id="spindle-knob">
+              <rect x="24" y="4" width="12" height="9" rx="1.8" fill="url(#capMetal)" />
+              <line id="knob-stripe" x1="30" y1="5" x2="30" y2="12" stroke="#101318" stroke-opacity="0.55" stroke-width="1.4" />
+              <rect x="19" y="11" width="22" height="3.5" rx="1" fill="url(#rimHighlight)" />
+            </g>
+            <!-- Top brushed metal cap -->
+            <rect x="4" y="14" width="52" height="9" rx="2.2" fill="url(#capMetal)" />
+            <!-- Main cylindrical canister body -->
+            <rect x="4" y="23" width="52" height="65" fill="url(#cylinderBody)" />
+            <!-- Subtle rolling metallic sheen band shifted horizontally as the canister rolls -->
+            <rect id="roll-sheen" x="16" y="23" width="10" height="65" fill="#E9E9E7" fill-opacity="0.1" />
+            <!-- Clean monochrome label -->
+            <rect x="8.5" y="34" width="43" height="43" rx="2" fill="#101318" fill-opacity="0.72" stroke="#252A32" stroke-width="0.9" />
+            <line x1="8.5" y1="47.5" x2="51.5" y2="47.5" stroke="#E9E9E7" stroke-opacity="0.18" stroke-width="0.7" />
+            <line x1="8.5" y1="63.5" x2="51.5" y2="63.5" stroke="#E9E9E7" stroke-opacity="0.18" stroke-width="0.7" />
+            <text x="30" y="43.5" text-anchor="middle" fill="#E9E9E7" fill-opacity="0.9" font-family="'Segoe UI', system-ui, sans-serif" font-size="6.4" font-weight="700" letter-spacing="0.9">TELECAST</text>
+            <text x="30" y="60" text-anchor="middle" fill="#E9E9E7" font-family="'Segoe UI', system-ui, sans-serif" font-size="12.5" font-weight="700" letter-spacing="0.6">400</text>
+            <text x="30" y="72.5" text-anchor="middle" fill="#E9E9E7" fill-opacity="0.64" font-family="ui-monospace, monospace" font-size="5.5" letter-spacing="0.55">35MM · CINE</text>
+            <!-- Bottom brushed metal cap -->
+            <rect x="4" y="88" width="52" height="9" rx="2.2" fill="url(#capMetal)" />
+            <!-- Subtle crisp outer hairline rim on canister -->
+            <rect x="4" y="14" width="52" height="83" rx="2.4" fill="none" stroke="#E9E9E7" stroke-opacity="0.22" stroke-width="0.8" />
+          </g>
+        </svg>
+      </button>
+
+      <p class="sub-caption">There’s always room for one more on the couch.</p>
+    </div>
+  </div>
+
+  <script>
+    const NS = 'http://www.w3.org/2000/svg';
+    const topEdge = document.getElementById('top-edge');
+    const botEdge = document.getElementById('bot-edge');
+    const sprocketCutouts = document.getElementById('sprocket-cutouts');
+    const sprocketRims = document.getElementById('sprocket-rims');
+    const frameDividers = document.getElementById('frame-dividers');
+    const clipRect = document.getElementById('strip-clip-rect');
+    const canister = document.getElementById('film-canister');
+    const rollSheen = document.getElementById('roll-sheen');
+    const knobStripe = document.getElementById('knob-stripe');
+    const greetingLabel = document.getElementById('greeting-label');
+    const trigger = document.getElementById('film-trigger');
+    const btnReplay = document.getElementById('btn-replay');
+    const nameSam = document.getElementById('name-sam');
+    const nameAlex = document.getElementById('name-alex');
+
+    const START_X = 8;
+    const END_X = 842;
+
+    // Build authentic rounded sprocket perforations hugging the exact S-curve tangents
+    const topLen = topEdge.getTotalLength();
+    const botLen = botEdge.getTotalLength();
+
+    function addSprocket(path, dist, yOffset) {
+      const p1 = path.getPointAtLength(dist);
+      const p2 = path.getPointAtLength(Math.min(path.getTotalLength(), dist + 1));
+      const deg = Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180 / Math.PI);
+      const tf = `translate(${p1.x.toFixed(1)}, ${(p1.y + yOffset).toFixed(1)}) rotate(${deg.toFixed(2)})`;
+
+      const hole = document.createElementNS(NS, 'rect');
+      hole.setAttribute('x', '-3.2');
+      hole.setAttribute('y', '-2.2');
+      hole.setAttribute('width', '6.4');
+      hole.setAttribute('height', '4.4');
+      hole.setAttribute('rx', '1.15');
+      hole.setAttribute('transform', tf);
+      sprocketCutouts.appendChild(hole);
+
+      const rim = document.createElementNS(NS, 'rect');
+      rim.setAttribute('x', '-3.2');
+      rim.setAttribute('y', '-2.2');
+      rim.setAttribute('width', '6.4');
+      rim.setAttribute('height', '4.4');
+      rim.setAttribute('rx', '1.15');
+      rim.setAttribute('transform', tf);
+      sprocketRims.appendChild(rim);
+    }
+
+    for (let d = 14; d < topLen - 8; d += 17.5) {
+      addSprocket(topEdge, d, 6.2);
+      addSprocket(botEdge, d, -6.2);
+    }
+
+    // Subtle internal frame divider lines
+    function yAtX(curve, len, targetX) {
+      let lo = 0, hi = len;
+      for (let i = 0; i < 16; i++) {
+        const mid = (lo + hi) * 0.5;
+        if (curve.getPointAtLength(mid).x < targetX) lo = mid;
+        else hi = mid;
+      }
+      return curve.getPointAtLength((lo + hi) * 0.5).y;
+    }
+
+    for (let fx = 285; fx < 820; fx += 140) {
+      const yt = yAtX(topEdge, topLen, fx) + 12;
+      const yb = yAtX(botEdge, botLen, fx) - 12;
+      const line = document.createElementNS(NS, 'line');
+      line.setAttribute('x1', String(fx));
+      line.setAttribute('y1', yt.toFixed(1));
+      line.setAttribute('x2', String(fx));
+      line.setAttribute('y2', yb.toFixed(1));
+      frameDividers.appendChild(line);
+    }
+
+    // Single rAF physical rolling driver:
+    // canister X, film clip edge, metallic cylinder sheen, spindle stripe, and text fade stay pixel-locked.
+    function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+    function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+
+    function renderAt(progress, textOpacity) {
+      const x = START_X + (END_X - START_X) * progress;
+      canister.setAttribute('transform', `translate(${x.toFixed(2)}, 0)`);
+      // Pixel-lock the right edge of the unrolled film strip right inside the canister velvet lip
+      clipRect.setAttribute('width', Math.max(0, x + 2).toFixed(2));
+      // Subtle cylinder sheen oscillation + knob stripe rotation simulating physical rolling
+      const phase = progress * Math.PI * 5;
+      rollSheen.setAttribute('x', (18 + Math.sin(phase) * 14).toFixed(1));
+      knobStripe.setAttribute('x1', (30 + Math.sin(phase * 1.4) * 4.2).toFixed(1));
+      knobStripe.setAttribute('x2', (30 + Math.sin(phase * 1.4) * 4.2).toFixed(1));
+      greetingLabel.setAttribute('opacity', textOpacity.toFixed(3));
+    }
+
+    let animating = false;
+    let rafId = 0;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function playUnroll(includeRewind) {
+      if (animating) return;
+      if (reduced) {
+        renderAt(1, 1);
+        return;
+      }
+
+      animating = true;
+      trigger.classList.add('is-animating');
+      window.cancelAnimationFrame(rafId);
+
+      const t0 = performance.now();
+      const rewindMs = includeRewind ? 760 : 0;
+      const pauseMs = includeRewind ? 140 : 0;
+      const unrollMs = 1520;
+      const revealMs = 420;
+      const totalMs = rewindMs + pauseMs + unrollMs + revealMs;
+
+      function tick(now) {
+        const dt = now - t0;
+        if (dt < rewindMs) {
+          const p = easeInOutCubic(dt / rewindMs);
+          renderAt(1 - p, Math.max(0, 1 - p * 2.8));
+        } else if (dt < rewindMs + pauseMs) {
+          renderAt(0, 0);
+        } else if (dt < rewindMs + pauseMs + unrollMs) {
+          const p = easeOutCubic((dt - rewindMs - pauseMs) / unrollMs);
+          // Reveal HEY, {NAME} . gently near the final stretch of the unroll
+          const textP = Math.max(0, Math.min(1, (p - 0.72) / 0.28));
+          renderAt(p, textP);
+        } else if (dt < totalMs) {
+          const textP = Math.min(1, (dt - rewindMs - pauseMs - unrollMs) / revealMs);
+          renderAt(1, Math.max(0.95, textP));
+        } else {
+          renderAt(1, 1);
+          animating = false;
+          trigger.classList.remove('is-animating');
+          return;
+        }
+        rafId = window.requestAnimationFrame(tick);
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    }
+
+    function setName(n) {
+      greetingLabel.textContent = `HEY, ${n} .`;
+      trigger.setAttribute('aria-label', `Hey, ${n}. Click to rewind and roll the film strip again`);
+      nameSam.className = n === 'SAM'
+        ? 'px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--secondary)] text-[var(--foreground)]'
+        : 'px-2 py-0.5 rounded border border-[var(--border)] bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+      nameAlex.className = n === 'ALEX'
+        ? 'px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--secondary)] text-[var(--foreground)]'
+        : 'px-2 py-0.5 rounded border border-[var(--border)] bg-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+      playUnroll(true);
+    }
+
+    trigger.addEventListener('click', () => playUnroll(true));
+    btnReplay.addEventListener('click', () => playUnroll(true));
+    nameSam.addEventListener('click', () => setName('SAM'));
+    nameAlex.addEventListener('click', () => setName('ALEX'));
+
+    // Initial load: canister starts at LEFT, rolls smoothly RIGHT unrolling the film strip behind it, parks on RIGHT!
+    if (reduced) {
+      renderAt(1, 1);
+    } else {
+      renderAt(0, 0);
+      window.setTimeout(() => playUnroll(false), 180);
+    }
+  </script>
+</body>
+</html>
