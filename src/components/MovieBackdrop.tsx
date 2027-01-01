@@ -78,22 +78,22 @@ function createFallbackTexture(poster: MoviePoster): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d')
   if (ctx) {
     const grad = ctx.createLinearGradient(0, 0, 400, 600)
-    grad.addColorStop(0, '#191511')
-    grad.addColorStop(0.55, '#0b0a09')
-    grad.addColorStop(1, '#231b12')
+    grad.addColorStop(0, '#101318')
+    grad.addColorStop(0.55, '#0b0d11')
+    grad.addColorStop(1, '#252A32')
     ctx.fillStyle = grad
     ctx.fillRect(0, 0, 400, 600)
 
-    ctx.strokeStyle = 'rgba(216, 190, 138, 0.28)'
+    ctx.strokeStyle = 'rgba(233, 233, 231, 0.22)'
     ctx.lineWidth = 2
     ctx.strokeRect(20, 20, 360, 560)
 
-    ctx.fillStyle = 'rgba(216, 190, 138, 0.65)'
+    ctx.fillStyle = 'rgba(233, 233, 231, 0.6)'
     ctx.font = '600 17px Manrope, sans-serif'
     ctx.textAlign = 'center'
     ctx.fillText(String(poster.year), 200, 276)
 
-    ctx.fillStyle = 'rgba(245, 240, 230, 0.85)'
+    ctx.fillStyle = 'rgba(233, 233, 231, 0.9)'
     ctx.font = '500 30px "Cormorant Garamond", Georgia, serif'
     ctx.fillText(poster.title.slice(0, 20), 200, 324)
   }
@@ -192,7 +192,7 @@ export const MovieBackdrop = memo(function MovieBackdrop({
     const disposableGeometries: THREE.BufferGeometry[] = []
     const disposableMaterials: THREE.Material[] = []
 
-    // Exact 2:3 floating poster plane + hairline dark-champagne edge outline for separation on pure black.
+    // Exact 2:3 floating poster plane + hairline ivory edge outline for separation on deep black.
     const cardGeo = new THREE.PlaneGeometry(CARD_WIDTH, CARD_HEIGHT)
     const borderPts = [
       new THREE.Vector3(-CARD_WIDTH * 0.5, -CARD_HEIGHT * 0.5, 0.01),
@@ -202,7 +202,7 @@ export const MovieBackdrop = memo(function MovieBackdrop({
     ]
     const borderGeo = new THREE.BufferGeometry().setFromPoints(borderPts)
     const borderMat = new THREE.LineBasicMaterial({
-      color: 0xd8be8a,
+      color: 0xe9e9e7,
       transparent: true,
       opacity: 0.16,
     })
@@ -216,7 +216,7 @@ export const MovieBackdrop = memo(function MovieBackdrop({
     const posterLoaded = new Uint8Array(posterCount)
 
     for (let i = 0; i < posterCount; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0x100f0d })
+      const mat = new THREE.MeshBasicMaterial({ color: 0x101318 })
       posterMats.push(mat)
       disposableMaterials.push(mat)
     }
@@ -310,7 +310,7 @@ export const MovieBackdrop = memo(function MovieBackdrop({
     const streakGeo = new THREE.BufferGeometry()
     streakGeo.setAttribute('position', new THREE.BufferAttribute(streakPositions, 3))
     const streakMat = new THREE.LineBasicMaterial({
-      color: 0xe9d6ab,
+      color: 0xe9e9e7,
       transparent: true,
       opacity: 0.38,
       depthWrite: false,
@@ -334,7 +334,7 @@ export const MovieBackdrop = memo(function MovieBackdrop({
     const dustGeo = new THREE.BufferGeometry()
     dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPositions, 3))
     const dustMat = new THREE.PointsMaterial({
-      color: 0xe6d2a4,
+      color: 0xe9e9e7,
       size: 0.095,
       transparent: true,
       opacity: 0.42,
