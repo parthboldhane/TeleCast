@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TeleCast — Photorealistic Movie Theatre HomePage Concept</title>
+  <style>
+    :root {
+      --charcoal: #101318;
+      --slate: #252A32;
+      --ivory: #E9E9E7;
+      --ivory-soft: rgba(233, 233, 231, 0.72);
+      --ivory-muted: rgba(233, 233, 231, 0.52);
+      --ivory-line: rgba(233, 233, 231, 0.14);
+      --charcoal-glass: rgba(16, 19, 24, 0.58);
+      --charcoal-glass-deep: rgba(16, 19, 24, 0.74);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--charcoal);
+      color: var(--ivory);
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Compact preview control bar (not part of the real app UI) */
+    .concept-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      padding: 8px 18px;
+      background: rgba(16, 19, 24, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--slate);
+      font-size: 12px;
+      color: var(--ivory-soft);
+    }
+    .concept-bar strong { color: var(--ivory); font-weight: 600; }
+    .concept-controls { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .concept-btn {
+      padding: 4px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--slate);
+      background: rgba(16, 19, 24, 0.65);
+      color: var(--ivory-soft);
+      font-size: 11px;
+      cursor: pointer;
+      transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
+    }
+    .concept-btn:hover {
+      border-color: rgba(233, 233, 231, 0.34);
+      color: var(--ivory);
+    }
+    .concept-btn.is-on {
+      background: var(--ivory);
+      border-color: var(--ivory);
+      color: var(--charcoal);
+      font-weight: 600;
+    }
+
+    /* Full-bleed viewport stage */
+    .stage {
+      position: relative;
+      width: 100%;
+      min-height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      background: var(--charcoal);
+      isolation: isolate;
+    }
+
+    /* Locked 16:9 covering plate so the rolling credits ALWAYS align pixel-accurately inside the real screen */
+    .auditorium-plate {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: max(100vw, 177.7778vh);
+      height: max(100vh, 56.25vw);
+      z-index: 0;
+      pointer-events: none;
+      user-select: none;
+    }
+    .auditorium-photo {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+    }
+
+    /* Physical projection screen bounds measured directly from theatre_auditorium_bg.jpg */
+    .projection-screen {
+      position: absolute;
+      left: 26.4%;
+      top: 13.8%;
+      width: 46.9%;
+      height: 50.4%;
+      overflow: hidden;
+      border-radius: 2px;
+      perspective: 560px;
+      /* Soft neutral projected surface luminance — lets the photo's natural warmth carry the room */
+      background: radial-gradient(ellipse 80% 72% at 50% 48%, rgba(233, 233, 231, 0.045) 0%, rgba(16, 19, 24, 0.06) 65%, rgba(16, 19, 24, 0.28) 100%);
+      box-shadow: inset 0 0 38px rgba(16, 19, 24, 0.56);
+    }
+
+    /* Soft neutral projection diffusion */
+    .projection-spill {
+      position: absolute;
+      left: 22%;
+      top: 9%;
+      width: 56%;
+      height: 60%;
+      pointer-events: none;
+      background: radial-gradient(ellipse 60% 56% at 50% 50%, rgba(233, 233, 231, 0.06) 0%, rgba(233, 233, 231, 0.015) 48%, transparent 74%);
+      filter: blur(18px);
+      mix-blend-mode: screen;
+    }
+
+    /* Soft perspective + edge fade making the credits feel optically projected onto the screen */
+    .credits-plane {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      justify-content: center;
+      overflow: hidden;
+      transform: rotateX(10deg);
+      transform-origin: 50% 94%;
+      mask-image: linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.5) 14%, black 28%, black 80%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0,0,0,0.5) 14%, black 28%, black 80%, transparent 100%);
+    }
+
+    .credits-track {
+      width: 82%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      animation: credits-roll 44s linear infinite;
+      will-change: transform;
+      opacity: 0.44;
+      filter: blur(0.35px);
+      transition: opacity 420ms ease, filter 420ms ease;
+    }
+    .stage.hide-ui .credits-track {
+      opacity: 0.9;
+      filter: blur(0px);
+    }
+    .stage.credits-strong .credits-track {
+      opacity: 0.72;
+      filter: blur(0.1px);
+    }
+    .stage.is-paused .credits-track {
+      animation-play-state: paused;
+    }
+
+    @keyframes credits-roll {
+      from { transform: translate3d(0, 0, 0); }
+      to   { transform: translate3d(0, -50%, 0); }
+    }
+
+    .credits-set {
+      width: 100%;
+      padding: 28px 0 42px;
+      text-align: center;
+      font-family: Georgia, 'Times New Roman', serif;
+      color: var(--ivory);
+      text-shadow:
+        0 0 10px rgba(233, 233, 231, 0.34),
+        0 0 24px rgba(233, 233, 231, 0.14);
+    }
+    .c-kicker {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 0.32em;
+      text-transform: uppercase;
+      color: rgba(233, 233, 231, 0.8);
+      margin: 14px 0 8px;
+    }
+    .c-title {
+      font-size: clamp(14px, 1.8vw, 24px);
+      font-weight: 400;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: var(--ivory);
+      margin: 4px 0 8px;
+    }
+    .c-sub {
+      font-size: clamp(11px, 1.2vw, 16px);
+      font-style: italic;
+      color: rgba(233, 233, 231, 0.9);
+      margin: 4px 0 16px;
+    }
+    .c-rule {
+      width: 56px;
+      height: 1px;
+      margin: 16px auto;
+      background: linear-gradient(90deg, transparent, rgba(233, 233, 231, 0.4), transparent);
+    }
+    .c-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 16px;
+      max-width: 340px;
+      margin: 12px auto 18px;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      font-size: 9.5px;
+    }
+    .c-role {
+      text-align: right;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(233, 233, 231, 0.56);
+    }
+    .c-name {
+      text-align: left;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--ivory);
+    }
+    .c-small {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      font-size: 8.5px;
+      letter-spacing: 0.16em;
+      line-height: 1.85;
+      text-transform: uppercase;
+      color: rgba(233, 233, 231, 0.66);
+      margin: 10px 0;
+    }
+
+    /* Subtle charcoal readability wash — keeps seats, walls, aisle lighting, and screen clearly visible */
+    .ambient-scrim {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse 46% 42% at 50% 42%, rgba(16, 19, 24, 0.38) 0%, rgba(16, 19, 24, 0.16) 58%, rgba(16, 19, 24, 0.3) 100%);
+      transition: opacity 420ms ease;
+    }
+    .stage.hide-ui .ambient-scrim {
+      opacity: 0;
+    }
+
+    /* TeleCast HomePage Dashboard — strict Charcoal (#101318) / Slate (#252A32) / Ivory (#E9E9E7) */
+    .dashboard {
+      position: relative;
+      z-index: 10;
+      flex: 1;
+      width: 100%;
+      padding-top: 46px;
+      display: flex;
+      flex-direction: column;
+      transition: opacity 400ms ease, transform 400ms ease;
+    }
+    .stage.hide-ui .dashboard {
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+    }
+
+    .home-header {
+      width: min(1160px, calc(100% - 72px));
+      height: 76px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+    }
+    .brand-mark {
+      width: 33px;
+      height: 33px;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 20px;
+      color: var(--charcoal);
+      background: var(--ivory);
+      box-shadow: 0 6px 20px rgba(16, 19, 24, 0.45);
+    }
+    .brand-name {
+      display: block;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.35px;
+      color: var(--ivory);
+      text-shadow: 0 2px 12px rgba(16, 19, 24, 0.72);
+    }
+    .brand-tagline {
+      display: block;
+      font-size: 10px;
+      color: var(--ivory-soft);
+      text-shadow: 0 2px 10px rgba(16, 19, 24, 0.72);
+    }
+
+    .profile-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px 5px 5px;
+      border-radius: 999px;
+      border: 1px solid var(--slate);
+      background: var(--charcoal-glass);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--ivory);
+      font-size: 12px;
+      box-shadow: 0 8px 24px rgba(16, 19, 24, 0.36);
+      cursor: pointer;
+      transition: border-color 180ms ease, background 180ms ease;
+    }
+    .profile-pill:hover {
+      border-color: rgba(233, 233, 231, 0.32);
+      background: var(--charcoal-glass-deep);
+    }
+    .avatar {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 11px;
+      color: var(--charcoal);
+      background: var(--ivory);
+    }
+
+    /* Centered neatly over the projection screen zone without blocking the foreground seats */
+    .home-content {
+      width: min(740px, calc(100% - 48px));
+      margin: clamp(18px, 4.5vh, 52px) auto auto;
+      padding-bottom: 18px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ivory-soft);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 2.2px;
+      text-shadow: 0 2px 14px rgba(16, 19, 24, 0.85);
+    }
+    .eyebrow-line {
+      width: 22px;
+      height: 1px;
+      background: rgba(233, 233, 231, 0.5);
+    }
+    .home-greeting h1 {
+      font-family: Georgia, 'Times New Roman', serif;
+      font-weight: 500;
+      font-size: clamp(38px, 4.6vw, 56px);
+      line-height: 1.06;
+      letter-spacing: -0.02em;
+      margin: 12px 0 8px;
+      color: var(--ivory);
+      text-shadow: 0 4px 26px rgba(16, 19, 24, 0.85);
+    }
+    .greeting-period { color: var(--ivory); }
+    .home-greeting p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--ivory-soft);
+      text-shadow: 0 2px 16px rgba(16, 19, 24, 0.88);
+    }
+
+    .home-divider {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 22px 0 18px;
+      color: var(--ivory-muted);
+    }
+    .home-divider span {
+      flex: 1;
+      height: 1px;
+      background: var(--slate);
+    }
+
+    .section-heading {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .panel-kicker {
+      display: block;
+      color: var(--ivory-muted);
+      font-size: 9px;
+      font-weight: 600;
+      letter-spacing: 2px;
+      text-shadow: 0 2px 10px rgba(16, 19, 24, 0.85);
+    }
+    .section-heading h2 {
+      margin: 4px 0 0;
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--ivory);
+      text-shadow: 0 3px 18px rgba(16, 19, 24, 0.85);
+    }
+    .next-up {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--ivory-soft);
+      text-shadow: 0 2px 12px rgba(16, 19, 24, 0.85);
+    }
+
+    /* Translucent charcoal cards with subtle slate borders & minimal hover (no coloured glow) */
+    .feature-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .feature-card {
+      border-radius: 14px;
+      border: 1px solid var(--slate);
+      background: var(--charcoal-glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      padding: 18px 20px 15px;
+      box-shadow: 0 18px 46px rgba(16, 19, 24, 0.44);
+      cursor: pointer;
+      transition: transform 180ms ease, border-color 180ms ease, background 180ms ease;
+    }
+    .feature-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(233, 233, 231, 0.3);
+      background: var(--charcoal-glass-deep);
+    }
+    .feature-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .feature-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--slate);
+      background: rgba(37, 42, 50, 0.55);
+      color: var(--ivory);
+    }
+    /* Primary action button: Ivory fill with Charcoal text */
+    .feature-pill-primary {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--charcoal);
+      background: var(--ivory);
+      border: 1px solid var(--ivory);
+      border-radius: 999px;
+      padding: 4px 11px;
+    }
+    /* Secondary action button: Transparent charcoal/slate styling */
+    .feature-pill-secondary {
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--ivory);
+      background: rgba(16, 19, 24, 0.45);
+      border: 1px solid var(--slate);
+      border-radius: 999px;
+      padding: 4px 11px;
+    }
+    .feature-title {
+      font-size: 18px;
+      font-weight: 600;
+      color: var(--ivory);
+      margin: 15px 0 5px;
+    }
+    .feature-desc {
+      font-size: 12.5px;
+      color: var(--ivory-soft);
+      line-height: 1.5;
+      margin: 0 0 14px;
+    }
+    .feature-bottom {
+      border-top: 1px solid var(--ivory-line);
+      padding-top: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--ivory-muted);
+    }
+
+    .coming-note {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin: 16px 0 0;
+      font-size: 11.5px;
+      color: var(--ivory-soft);
+      text-shadow: 0 2px 12px rgba(16, 19, 24, 0.9);
+    }
+
+    .home-footer {
+      width: min(1160px, calc(100% - 72px));
+      height: 48px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10px;
+      letter-spacing: 0.8px;
+      color: var(--ivory-muted);
+      text-shadow: 0 2px 10px rgba(16, 19, 24, 0.92);
+      background: linear-gradient(to top, rgba(16, 19, 24, 0.72), transparent);
+      padding: 0 4px;
+    }
+    .home-footer .brand-mark { width: 20px; height: 20px; font-size: 13px; border-radius: 5px; }
+    .home-footer .brand-name { font-size: 12px; color: var(--ivory-soft); }
+
+    @media (max-width: 720px) {
+      .home-header, .home-footer { width: calc(100% - 32px); }
+      .home-content { width: calc(100% - 32px); margin-top: 28px; }
+      .feature-grid { grid-template-columns: 1fr; }
+      .section-heading { flex-direction: column; align-items: flex-start; }
+      .home-footer span:nth-child(2) { display: none; }
+      .c-grid { max-width: 240px; font-size: 8px; gap: 4px 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="concept-bar">
+    <span><strong>Final Palette Preview</strong> · Charcoal (#101318) · Slate (#252A32) · Ivory (#E9E9E7)</span>
+    <div class="concept-controls">
+      <button id="btn-ui" class="concept-btn is-on" type="button">With Dashboard</button>
+      <button id="btn-credits" class="concept-btn" type="button">Stronger Credits</button>
+      <button id="btn-pause" class="concept-btn" type="button">Pause Roll</button>
+    </div>
+  </div>
+
+  <main id="stage" class="stage">
+    <!-- Locked 16:9 photorealistic auditorium photograph + pixel-aligned projection screen (unchanged) -->
+    <div class="auditorium-plate" aria-hidden="true">
+      <img
+        class="auditorium-photo"
+        src="./theatre_auditorium_bg.jpg"
+        alt=""
+      />
+      <div class="projection-spill"></div>
+      <div class="projection-screen">
+        <div class="credits-plane">
+          <div class="credits-track">
+            <div class="credits-set">
+              <div class="c-kicker">TeleCast Presents</div>
+              <div class="c-title">A Night Worth Sharing</div>
+              <div class="c-sub">Starring: You and Your People</div>
+              <div class="c-rule"></div>
+              <div class="c-grid">
+                <div class="c-role">Directed By</div><div class="c-name">Your Group Chat</div>
+                <div class="c-role">Shared Screen</div><div class="c-name">In Perfect Sync</div>
+                <div class="c-role">Soundtrack</div><div class="c-name">Laughter &amp; Reactions</div>
+                <div class="c-role">Location</div><div class="c-name">Wherever You Are</div>
+                <div class="c-role">Created With</div><div class="c-name">TeleCast</div>
+                <div class="c-role">Intermission</div><div class="c-name">Whenever You Say</div>
+              </div>
+              <div class="c-small">
+                Private Watch Parties · Screen Sharing<br />
+                Live Chat · Voice &amp; Video · Reactions
+              </div>
+              <div class="c-rule"></div>
+              <div class="c-sub">A little closer, even from far away</div>
+              <div class="c-small">Turning Distance into Togetherness</div>
+            </div>
+
+            <!-- Exact duplicate for mathematically seamless continuous looping -->
+            <div class="credits-set">
+              <div class="c-kicker">TeleCast Presents</div>
+              <div class="c-title">A Night Worth Sharing</div>
+              <div class="c-sub">Starring: You and Your People</div>
+              <div class="c-rule"></div>
+              <div class="c-grid">
+                <div class="c-role">Directed By</div><div class="c-name">Your Group Chat</div>
+                <div class="c-role">Shared Screen</div><div class="c-name">In Perfect Sync</div>
+                <div class="c-role">Soundtrack</div><div class="c-name">Laughter &amp; Reactions</div>
+                <div class="c-role">Location</div><div class="c-name">Wherever You Are</div>
+                <div class="c-role">Created With</div><div class="c-name">TeleCast</div>
+                <div class="c-role">Intermission</div><div class="c-name">Whenever You Say</div>
+              </div>
+              <div class="c-small">
+                Private Watch Parties · Screen Sharing<br />
+                Live Chat · Voice &amp; Video · Reactions
+              </div>
+              <div class="c-rule"></div>
+              <div class="c-sub">A little closer, even from far away</div>
+              <div class="c-small">Turning Distance into Togetherness</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ambient-scrim"></div>
+
+    <!-- Existing TeleCast HomePage Structure — Monochrome Charcoal / Slate / Ivory -->
+    <div class="dashboard">
+      <header class="home-header">
+        <div class="brand">
+          <span class="brand-mark">t</span>
+          <div>
+            <span class="brand-name">TeleCast</span>
+            <span class="brand-tagline">Turning Distance into Togetherness.</span>
+          </div>
+        </div>
+        <button class="profile-pill" type="button">
+          <span class="avatar">A</span>
+          <span>Alex</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+          </svg>
+        </button>
+      </header>
+
+      <section class="home-content">
+        <div class="home-greeting">
+          <div class="eyebrow"><span class="eyebrow-line"></span> YOUR SHARED SCREEN STARTS HERE</div>
+          <h1>Hey, Alex<span class="greeting-period">.</span></h1>
+          <p>There’s always room for one more on the couch.</p>
+        </div>
+
+        <div class="home-divider">
+          <span></span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z" />
+            <path d="m6.2 5.3 3.1 3.9" />
+            <path d="m12.4 3.4 3.1 4" />
+            <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+          </svg>
+          <span></span>
+        </div>
+
+        <div class="section-heading">
+          <div>
+            <span class="panel-kicker">MAKE IT A MOVIE NIGHT</span>
+            <h2>Get everyone together</h2>
+          </div>
+          <div class="next-up">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2Z" />
+            </svg>
+            <span>Your next favorite ritual</span>
+          </div>
+        </div>
+
+        <div class="feature-grid">
+          <div class="feature-card">
+            <div class="feature-top">
+              <span class="feature-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 12h14" /><path d="M12 5v14" />
+                </svg>
+              </span>
+              <span class="feature-pill-primary">Start a room</span>
+            </div>
+            <div class="feature-title">Create a room</div>
+            <p class="feature-desc">Start a watch party and bring your favorite people along.</p>
+            <div class="feature-bottom">
+              <span>Ready when you are</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 17 17 7" /><path d="M7 7h10v10" />
+              </svg>
+            </div>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-top">
+              <span class="feature-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+              </span>
+              <span class="feature-pill-secondary">Enter a code</span>
+            </div>
+            <div class="feature-title">Join a room</div>
+            <p class="feature-desc">Have an invite code? We’ll find your friend’s room.</p>
+            <div class="feature-bottom">
+              <span>Ready when you are</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M7 17 17 7" /><path d="M7 7h10v10" />
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <p class="coming-note">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7 17 17 7" /><path d="M7 7h10v10" />
+          </svg>
+          <span>Room codes keep your movie night between friends.</span>
+        </p>
+      </section>
+
+      <footer class="home-footer">
+        <div class="brand"><span class="brand-mark">t</span><span class="brand-name">TeleCast</span></div>
+        <span>Turning Distance into Togetherness.</span>
+        <span>© 2026 TELECAST</span>
+      </footer>
+    </div>
+  </main>
+
+  <script>
+    const stage = document.getElementById('stage');
+    const btnUi = document.getElementById('btn-ui');
+    const btnCredits = document.getElementById('btn-credits');
+    const btnPause = document.getElementById('btn-pause');
+
+    btnUi.addEventListener('click', () => {
+      const hidden = stage.classList.toggle('hide-ui');
+      btnUi.classList.toggle('is-on', !hidden);
+      btnUi.textContent = hidden ? 'Theatre Only' : 'With Dashboard';
+    });
+    btnCredits.addEventListener('click', () => {
+      const on = stage.classList.toggle('credits-strong');
+      btnCredits.classList.toggle('is-on', on);
+    });
+    btnPause.addEventListener('click', () => {
+      const paused = stage.classList.toggle('is-paused');
+      btnPause.classList.toggle('is-on', paused);
+      btnPause.textContent = paused ? 'Resume Roll' : 'Pause Roll';
+    });
+  </script>
+</body>
+</html>
