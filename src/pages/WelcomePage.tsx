@@ -193,7 +193,7 @@ export function WelcomePage({ initialNickname, isEditing = false, onCancel, onCo
 
       <footer className="welcome-footer">
         <span>MADE FOR THE MOVIE NIGHTS YOU MISS</span>
-        <span>© 2026 TELECAST</span>
+<span>© {new Date().getFullYear()} TELECAST</span>
       </footer>
     </main>
   )

@@ -22,7 +22,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
         <p>TeleCast hit a snag. Reload the page to get back to your room.</p>
         <button className="primary-button" type="button" onClick={() => window.location.reload()}><RefreshCw size={16} /> Reload TeleCast</button>
       </section>
-      <footer className="home-footer"><Brand compact /><span>Turning Distance into Togetherness.</span><span>© 2026 TELECAST</span></footer>
+<footer className="home-footer"><Brand compact /><span>Turning Distance into Togetherness.</span><span>© {new Date().getFullYear()} TELECAST</span></footer>
     </main>
     return this.props.children
   }

@@ -19,6 +19,6 @@ export function RoomUnavailablePage({ message, busy, error, onCreateRoom, onClea
       <a className="status-home-link" href="/">Back to home</a>
     </section>
     <CreateRoomDialog open={createDialogOpen} busy={busy} error={error} onClose={() => setCreateDialogOpen(false)} onCreate={onCreateRoom} />
-    <footer className="home-footer"><Brand compact /><span>Turning Distance into Togetherness.</span><span>© 2026 TELECAST</span></footer>
+<footer className="home-footer"><Brand compact /><span>Turning Distance into Togetherness.</span><span>© {new Date().getFullYear()} TELECAST</span></footer>
   </main>
 }

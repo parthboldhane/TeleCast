@@ -514,10 +514,7 @@ h1, h2, p { margin-top: 0; }
 .create-room-dialog { width: min(100%, 500px); }
 .room-size-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; min-width: 0; margin: 20px 0 16px; padding: 0; border: 0; }
 .room-size-choice.feature-card { min-width: 0; min-height: 155px; align-items: center; padding: 12px 10px; text-align: center; }
-.room-size-choice.feature-card:hover { transform: translateY(-2px); }
-.room-size-choice.feature-card.is-selected { border-color: rgba(139, 160, 240, .65); background: linear-gradient(142deg, rgba(35, 47, 78, .96), rgba(17, 25, 45, .98)); box-shadow: 0 0 0 2px rgba(119, 145, 235, .13); }
 .room-size-choice input { position: absolute; top: 10px; right: 10px; width: 17px; height: 17px; margin: 0; padding: 0; border: 0; background: transparent; accent-color: #849cff; text-transform: none; letter-spacing: normal; font: inherit; }
-.room-size-choice:focus-within { outline: 2px solid #9bb3ff; outline-offset: 3px; }
 .room-size-illustration { width: min(100%, 126px); height: 64px; object-fit: contain; }
 .room-size-choice .feature-card-title { margin: 3px 0 2px; font-size: 15px; }
 .room-size-choice .feature-card-description { max-width: none; margin: 0; font-size: 10px; line-height: 1.4; }
@@ -1133,6 +1130,213 @@ h1, h2, p { margin-top: 0; }
 @media (max-width: 700px) {
   .home-greeting .film-greeting-heading {
     margin: 14px 0 8px;
+  }
+}
+
+/* Animated room-size chooser, using the home theatre palette and card treatment. */
+.home-shell.home-theatre .create-room-backdrop {
+  animation: room-size-backdrop-in 240ms ease-out both;
+  background: color-mix(in srgb, var(--th-charcoal) 82%, transparent);
+}
+.home-shell.home-theatre .create-room-backdrop.is-closing {
+  animation: room-size-backdrop-out 180ms ease-in both;
+}
+.home-shell.home-theatre .create-room-dialog {
+  overflow: hidden;
+  border-color: var(--th-slate);
+  background: var(--th-glass-deep);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 30px 90px color-mix(in srgb, var(--th-charcoal) 82%, transparent), 0 0 34px color-mix(in srgb, var(--th-ivory) 6%, transparent);
+  animation: room-size-dialog-in 340ms cubic-bezier(.2, .75, .25, 1) both;
+}
+.home-shell.home-theatre .create-room-dialog[data-state="closing"] {
+  animation: room-size-dialog-out 180ms ease-in both;
+}
+.home-shell.home-theatre .create-room-dialog::before {
+  position: absolute;
+  z-index: 0;
+  top: -35%;
+  left: -40%;
+  width: 180%;
+  height: 55%;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--th-ivory) 10%, transparent), transparent 68%);
+  content: "";
+  pointer-events: none;
+}
+.home-shell.home-theatre .create-room-dialog > * {
+  position: relative;
+  z-index: 1;
+}
+.home-shell.home-theatre .create-room-dialog .panel-kicker,
+.home-shell.home-theatre .create-room-dialog .panel-description {
+  color: var(--th-ivory-soft);
+}
+.home-shell.home-theatre .create-room-dialog h2 {
+  color: var(--th-ivory);
+}
+.home-shell.home-theatre .create-room-dialog .room-size-options {
+  margin-top: 20px;
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice {
+  position: relative;
+  overflow: hidden;
+  gap: 0;
+  border-color: var(--th-slate);
+  background: var(--th-glass);
+  color: var(--th-ivory);
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--th-charcoal) 42%, transparent);
+  opacity: 0;
+  animation: room-size-card-in 280ms cubic-bezier(.2, .75, .25, 1) both;
+  animation-delay: calc(180ms + var(--card-order, 0) * 105ms);
+  transition: transform 180ms ease, border-color 180ms ease, background 180ms ease, opacity 180ms ease, box-shadow 180ms ease;
+}
+.home-shell.home-theatre .create-room-dialog[data-state="closing"] .room-size-choice {
+  animation: room-size-card-out 120ms ease-in both;
+  animation-delay: 0ms;
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice::after {
+  position: absolute;
+  inset: -20% auto -20% -75%;
+  width: 48%;
+  transform: skewX(-18deg);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--th-ivory) 16%, transparent), transparent);
+  content: "";
+  pointer-events: none;
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice:hover,
+.home-shell.home-theatre .create-room-dialog .room-size-choice:focus-within {
+  transform: translateY(-4px);
+  border-color: var(--th-ivory-soft);
+  background: var(--th-glass-deep);
+  box-shadow: 0 18px 38px color-mix(in srgb, var(--th-charcoal) 54%, transparent);
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice:hover::after,
+.home-shell.home-theatre .create-room-dialog .room-size-choice:focus-within::after {
+  animation: room-size-projector-sweep 620ms ease-out both;
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice:focus-within {
+  outline: 2px solid var(--th-ivory);
+  outline-offset: 3px;
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice .room-size-illustration {
+  max-width: 100%;
+  mix-blend-mode: screen;
+  filter: drop-shadow(0 4px 8px color-mix(in srgb, var(--th-charcoal) 58%, transparent));
+  transition: transform 200ms ease;
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice:hover .room-size-illustration,
+.home-shell.home-theatre .create-room-dialog .room-size-choice:focus-within .room-size-illustration {
+  transform: translateY(-3px);
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice .feature-card-title {
+  color: var(--th-ivory);
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice .feature-card-description {
+  color: var(--th-ivory-soft);
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice input {
+  accent-color: var(--th-ivory);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice.is-selected {
+  border-color: var(--th-ivory);
+  background: var(--th-glass-deep);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--th-ivory) 32%, transparent), 0 16px 38px color-mix(in srgb, var(--th-charcoal) 52%, transparent);
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice:not(.is-selected):has(input:checked) {
+  opacity: 1;
+}
+.home-shell.home-theatre .create-room-dialog .room-size-options:has(.is-selected) .room-size-choice:not(.is-selected) {
+  opacity: .58;
+  transform: scale(.98);
+}
+.home-shell.home-theatre .create-room-dialog .room-size-selection-mark {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  display: grid;
+  width: 21px;
+  height: 21px;
+  place-items: center;
+  border: 1px solid var(--th-ivory);
+  border-radius: 50%;
+  background: var(--th-ivory);
+  color: var(--th-charcoal);
+  font-size: 13px;
+  font-weight: 800;
+  opacity: 0;
+  transform: scale(.6);
+  transition: opacity 160ms ease, transform 160ms cubic-bezier(.2, .75, .25, 1);
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice.is-selected .room-size-selection-mark {
+  opacity: 1;
+  transform: scale(1);
+}
+.home-shell.home-theatre .create-room-dialog .room-size-seat-dots {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  min-height: 6px;
+  margin-top: 7px;
+}
+.home-shell.home-theatre .create-room-dialog .room-size-seat-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--th-ivory);
+  opacity: 0;
+  transform: scale(.4);
+}
+.home-shell.home-theatre .create-room-dialog .room-size-choice.is-selected .room-size-seat-dots i {
+  animation: room-size-seat-light 150ms ease-out both;
+  animation-delay: calc(70ms + var(--seat-order, 0) * 85ms);
+}
+.home-shell.home-theatre .create-room-dialog .create-room-actions .primary-button:not(:disabled) {
+  box-shadow: 0 0 22px color-mix(in srgb, var(--th-ivory) 18%, transparent);
+  transition: box-shadow 180ms ease, transform 180ms ease;
+}
+.home-shell.home-theatre .create-room-dialog .create-room-actions .primary-button:not(:disabled):hover,
+.home-shell.home-theatre .create-room-dialog .create-room-actions .primary-button:not(:disabled):focus-visible {
+  box-shadow: 0 0 28px color-mix(in srgb, var(--th-ivory) 30%, transparent);
+  transform: translateY(-1px);
+}
+.home-shell.home-theatre .create-room-dialog .cancel-button {
+  border-color: var(--th-slate);
+  color: var(--th-ivory-soft);
+}
+@keyframes room-size-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes room-size-backdrop-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes room-size-dialog-in { from { opacity: 0; transform: translateY(18px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes room-size-dialog-out { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(6px) scale(.985); } }
+@keyframes room-size-card-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes room-size-card-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes room-size-projector-sweep { from { left: -75%; } to { left: 140%; } }
+@keyframes room-size-seat-light { to { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .home-shell.home-theatre .create-room-backdrop,
+  .home-shell.home-theatre .create-room-dialog,
+  .home-shell.home-theatre .create-room-dialog .room-size-choice,
+  .home-shell.home-theatre .create-room-dialog .room-size-choice::after,
+  .home-shell.home-theatre .create-room-dialog .room-size-choice .room-size-illustration,
+  .home-shell.home-theatre .create-room-dialog .room-size-selection-mark,
+  .home-shell.home-theatre .create-room-dialog .room-size-seat-dots i,
+  .home-shell.home-theatre .create-room-dialog .create-room-actions .primary-button {
+    animation: none !important;
+    transition: none !important;
+  }
+  .home-shell.home-theatre .create-room-dialog .room-size-choice,
+  .home-shell.home-theatre .create-room-dialog .room-size-selection-mark,
+  .home-shell.home-theatre .create-room-dialog .room-size-seat-dots i {
+    opacity: 1;
+    transform: none;
+  }
+  .home-shell.home-theatre .create-room-dialog .room-size-choice:not(.is-selected) .room-size-seat-dots i,
+  .home-shell.home-theatre .create-room-dialog .room-size-choice:not(.is-selected) .room-size-selection-mark {
+    opacity: 0;
   }
 }
 

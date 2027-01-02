@@ -11,6 +11,6 @@ export function NotFoundPage() {
       <p>The link may be incomplete, or the page may have moved.</p>
       <a className="primary-button status-home-button" href="/"><ArrowLeft size={16} /> Back to home</a>
     </section>
-    <footer className="home-footer"><Brand compact /><span>Turning Distance into Togetherness.</span><span>© 2026 TELECAST</span></footer>
+<footer className="home-footer"><Brand compact /><span>Turning Distance into Togetherness.</span><span>© {new Date().getFullYear()} TELECAST</span></footer>
   </main>
 }
